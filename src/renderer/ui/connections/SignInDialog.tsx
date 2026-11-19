@@ -57,14 +57,15 @@ export default function SignInDialog({
 }) {
   const api = useApi();
   const actions = useActions();
-  const hostRef = useRef<HTMLDivElement>(null);
+  // The dialog's content mounts after the dialog itself (it is portalled), so the terminal's
+  // host is tracked as state rather than read from a ref in the first effect.
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [session, setSession] = useState<SignInSession | null>(null);
   const [error, setError] = useState<UserError | null>(null);
   const [links, setLinks] = useState<string[]>([]);
   const sessionRef = useRef<SignInSession | null>(null);
 
   useEffect(() => {
-    const host = hostRef.current;
     if (!host) return;
     const term = new Terminal({
       ...terminalFont,
@@ -154,7 +155,7 @@ export default function SignInDialog({
       stopStyles();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one session per dialog.
-  }, []);
+  }, [host]);
 
   const state = session?.state ?? (error ? 'failed' : 'starting');
   return (
@@ -200,7 +201,7 @@ export default function SignInDialog({
         ) : null}
         <div className="relative h-[300px] overflow-hidden rounded-lg border border-line bg-rail">
           <div
-            ref={hostRef}
+            ref={setHost}
             className="absolute inset-0"
             role="application"
             aria-label={`${provider.name} sign-in`}

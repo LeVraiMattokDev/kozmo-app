@@ -49,7 +49,7 @@ export function Modal({
             className,
           )}
         >
-          <div className="flex items-start gap-4 px-6 pt-5 pb-3">
+          <div className="flex items-start gap-4 pt-5 pr-14 pb-3 pl-6">
             <div className="min-w-0 flex-1">
               <Dialog.Title className="text-lg font-semibold tracking-[-0.01em] text-fg">
                 {title}
@@ -62,13 +62,6 @@ export function Modal({
                 <Dialog.Description className="sr-only">{title}</Dialog.Description>
               )}
             </div>
-            {hideClose ? null : (
-              <Dialog.Close asChild>
-                <IconButton label="Close" size="sm" className="-mt-0.5 -mr-2">
-                  <X size={16} aria-hidden />
-                </IconButton>
-              </Dialog.Close>
-            )}
           </div>
           {children ? (
             <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5">{children}</div>
@@ -78,6 +71,13 @@ export function Modal({
               {footer}
             </div>
           ) : null}
+          {hideClose ? null : (
+            <Dialog.Close asChild>
+              <IconButton label="Close" size="sm" className="absolute top-4 right-4">
+                <X size={16} aria-hidden />
+              </IconButton>
+            </Dialog.Close>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

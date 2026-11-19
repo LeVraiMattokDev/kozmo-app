@@ -254,7 +254,7 @@ function ToolDetails({ item }: { item: ToolCallItem }) {
         {item.input}
       </pre>,
     );
-  } else if (item.input) {
+  } else if (item.input && item.diffs.length === 0) {
     sections.push(
       <div key="in" className="font-mono text-xs break-all text-fg-2 selectable">
         {item.input}
