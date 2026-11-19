@@ -66,8 +66,12 @@ export class EngineNames {
   get tools(): string {
     return `${this.prefix}tools`;
   }
+  /**
+   * A provider's shared credential volume. Named after the installation too: another Kozmo on
+   * the same engine (another data directory or person) must never mount this one's sign-ins.
+   */
   auth(providerId: string): string {
-    return `${this.prefix}auth-${providerId}`;
+    return `${this.prefix}auth-${this.owner}-${providerId}`;
   }
   transient(role: 'signin' | 'installer' | 'helper', id: string): string {
     return `${this.prefix}${role}-${id}`;

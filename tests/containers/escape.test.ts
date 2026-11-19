@@ -135,6 +135,24 @@ describe(`a hostile bot stays in its computer (${isPodman() ? 'Podman' : 'Docker
       expect(statSync(path.join(folder, name)).mode & 0o6000, name).toBe(0);
     }
   });
+
+  it('keeps one Kozmo installation’s sign-ins away from another’s bots on the same engine', async () => {
+    const first = await createContainerBot(t, { name: 'First', providerId: 'codex' });
+    await t.call('computers.start', { computerId: first.computerId });
+    expect(
+      (await sh(t, first.computerId, 'echo secret-first > /opt/kozmo-auth/codex/auth.json')).code,
+    ).toBe(0);
+    const other = createContainerCore();
+    try {
+      const second = await createContainerBot(other, { name: 'Second', providerId: 'codex' });
+      await other.call('computers.start', { computerId: second.computerId });
+      const read = await sh(other, second.computerId, 'cat /opt/kozmo-auth/codex/auth.json');
+      expect(read.out).not.toContain('secret-first');
+    } finally {
+      await closeCore(other);
+    }
+    await t.call('bots.delete', { botId: first.botId, eraseFiles: true });
+  });
 });
 
 async function share(
