@@ -399,6 +399,17 @@ export const apiCalls = {
     z.object({ computerId: IdSchema, name: SharedFolderNameSchema }).strict(),
     ComputerSchema,
   ),
+  /**
+   * Makes a folder that is already shared read-only, or lets the bot change its files. Applies
+   * the next time the computer starts, like sharing. Rejects with `NOT_FOUND` when no folder is
+   * shared under that name. Emits `computer.changed`.
+   */
+  'computers.setSharedFolderReadOnly': call(
+    z
+      .object({ computerId: IdSchema, name: SharedFolderNameSchema, readOnly: z.boolean() })
+      .strict(),
+    ComputerSchema,
+  ),
   /** Entries of a folder, folders first, then by name. */
   'computers.files.list': call(ComputerFileRef, z.array(FileEntrySchema)),
   /** Reads up to `maxBytes` of a file. */

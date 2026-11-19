@@ -2273,6 +2273,17 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
         sharedFolders: computer.sharedFolders.filter((f) => f.name !== name),
       });
     },
+    'computers.setSharedFolderReadOnly': ({ computerId, name, readOnly }) => {
+      const computer = m.computer(computerId);
+      if (!computer.sharedFolders.some((f) => f.name === name))
+        throw new KozmoError('NOT_FOUND', 'No folder is shared under this name.');
+      return m.setComputer({
+        ...computer,
+        sharedFolders: computer.sharedFolders.map((f) =>
+          f.name === name ? { ...f, readOnly } : f,
+        ),
+      });
+    },
     'computers.files.list': ({ computerId, path }) => {
       requireRunning(computerId);
       const computer = m.computer(computerId);

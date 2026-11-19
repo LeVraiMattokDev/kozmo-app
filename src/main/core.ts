@@ -933,6 +933,19 @@ export class Core {
         this.#s.computers.update(next);
         return toPublicComputer(next);
       },
+      'computers.setSharedFolderReadOnly': ({ computerId, name, readOnly }) => {
+        const record = this.#s.computers.record(computerId);
+        if (!record.sharedFolders.some((f) => f.name === name))
+          throw new KozmoError('NOT_FOUND', 'No folder is shared under this name.');
+        const next = {
+          ...record,
+          sharedFolders: record.sharedFolders.map((f) =>
+            f.name === name ? { ...f, readOnly } : f,
+          ),
+        };
+        this.#s.computers.update(next);
+        return toPublicComputer(next);
+      },
       'computers.files.list': async ({ computerId, path: p }) =>
         (await this.#computerFor(computerId)).files.list(p),
       'computers.files.read': async ({ computerId, path: p, maxBytes }) => {
