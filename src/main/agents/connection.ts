@@ -15,6 +15,15 @@ export interface ClientHandlers {
   ): Promise<acp.RequestPermissionResponse>;
   readTextFile(request: acp.ReadTextFileRequest): Promise<acp.ReadTextFileResponse>;
   writeTextFile(request: acp.WriteTextFileRequest): Promise<acp.WriteTextFileResponse>;
+  /**
+   * The agent asks the person to open a page (URL-mode elicitation, for example a device-code
+   * sign-in). Form-mode elicitations are declined: Kozmo does not declare them.
+   */
+  elicitUrl(request: {
+    url: string;
+    message: string;
+    sessionId: string | null;
+  }): Promise<'accept' | 'decline' | 'cancel'>;
   /** Any message from the agent (used to reset the inactivity watchdog). */
   onActivity(): void;
 }
@@ -146,6 +155,19 @@ export class AgentConnection {
       .onRequest(acp.methods.client.fs.writeTextFile, ({ params }) =>
         guard(() => handlers.writeTextFile(params)),
       )
+      .onRequest(acp.methods.client.elicitation.create, ({ params }) =>
+        guard(async (): Promise<acp.CreateElicitationResponse> => {
+          const request = params as Record<string, unknown>;
+          if (request['mode'] !== 'url' || typeof request['url'] !== 'string')
+            return { action: 'decline' };
+          const sessionId = typeof request['sessionId'] === 'string' ? request['sessionId'] : null;
+          const message = typeof request['message'] === 'string' ? request['message'] : '';
+          return { action: await handlers.elicitUrl({ url: request['url'], message, sessionId }) };
+        }),
+      )
+      .onNotification(acp.methods.client.elicitation.complete, () => {
+        handlers.onActivity();
+      })
       .onRequest(acp.methods.client.terminal.create, ({ params }) =>
         guard(() => terminals.create(params)),
       )
@@ -190,6 +212,8 @@ export class AgentConnection {
             clientCapabilities: {
               fs: { readTextFile: true, writeTextFile: true },
               terminal: true,
+              // Codex offers its device-code sign-in only to clients that open URLs.
+              elicitation: { url: {} },
             },
             clientInfo: { name: 'kozmo', title: 'Kozmo', version: options.clientVersion },
           }),
@@ -227,6 +251,34 @@ export class AgentConnection {
 
   get agent(): acp.ClientContext {
     return this.#connection.agent;
+  }
+
+  /** The sign-in methods the agent offered in `initialize`. */
+  get authMethods(): acp.AuthMethod[] {
+    const methods: unknown = this.initializeResponse.authMethods;
+    return Array.isArray(methods) ? (methods as acp.AuthMethod[]) : [];
+  }
+
+  /**
+   * Calls `authenticate` with the agent's API-key method: the one whose `_meta` declares
+   * `api-key` (ids differ between agents and versions, so they are never hard-coded). Returns
+   * false when the agent offers none.
+   */
+  async authenticateWithApiKey(timeoutMs: number): Promise<boolean> {
+    const method = this.authMethods.find(
+      (m) =>
+        (m as { type?: unknown }).type !== 'terminal' &&
+        typeof m._meta === 'object' &&
+        m._meta !== null &&
+        'api-key' in m._meta,
+    );
+    if (!method) return false;
+    await withTimeout(
+      this.#connection.agent.request(acp.methods.agent.authenticate, { methodId: method.id }),
+      timeoutMs,
+      () => new KozmoError('AGENT_TIMEOUT'),
+    );
+    return true;
   }
 
   /** Sends `session/cancel`. The agent is expected to end the prompt with `cancelled`. */

@@ -17,6 +17,8 @@ import {
   type BotActivityState,
   type Conversation,
   type Item,
+  type ModelInfo,
+  type ProviderManifest,
   type StopReason,
   type Turn,
   type TurnState,
@@ -24,7 +26,12 @@ import {
 } from '../../shared/model';
 import type { Computer } from '../computers/computer';
 import type { ComputerRegistry } from '../computers/registry';
-import { resolveAgentLaunch, type LaunchVariables, type ProviderRegistry } from '../providers';
+import {
+  instructionsFor,
+  resolveAgentLaunch,
+  type LaunchVariables,
+  type ProviderRegistry,
+} from '../providers';
 import type { Store } from '../storage/store';
 import type { ItemBatcher } from './batcher';
 import { AgentConnection, withTimeout } from './connection';
@@ -57,13 +64,28 @@ export interface AgentManagerDeps {
   providers: ProviderRegistry;
   batcher: ItemBatcher;
   timeouts: AgentTimeouts;
-  launchVariables: (computer: Computer) => Omit<LaunchVariables, 'home'>;
-  /** Extra environment for the agent from the provider's connection (secrets). */
-  credentialsEnv: (providerId: string) => Promise<Record<string, string>>;
+  /**
+   * Prepares a computer for a bot's agent and returns what its launch needs: `${…}` variables,
+   * the credential environment (secrets), and whether to authenticate with an API key over ACP.
+   * Credential files are put in place here.
+   */
+  prepareAgent: (bot: Bot, computer: Computer) => Promise<AgentPreparation>;
+  /** A turn of this provider's agent completed: its credential works. */
+  onTurnSucceeded?: (providerId: string) => void;
+  /** Models an agent reported for a session (refines `providers.models`). */
+  onModels?: (providerId: string, models: ModelInfo[]) => void;
   clientVersion: string;
   newId: () => string;
   now: () => number;
   log: (message: string) => void;
+}
+
+export interface AgentPreparation {
+  variables: Omit<LaunchVariables, 'home'>;
+  /** Secrets for the agent's environment. Never logged. */
+  env: Record<string, string>;
+  /** The connection is an API key and the agent wants ACP `authenticate` for it. */
+  authenticateWithApiKey: boolean;
 }
 
 interface PendingApproval {
@@ -92,6 +114,8 @@ interface LiveConversation {
   sessionId: string | null;
   /** Session updates are dropped while `session/load` replays history Kozmo already has. */
   replaying: boolean;
+  /** The session mode the bot's autonomy needs, set on every new and loaded session. */
+  sessionMode: string | null;
   run: TurnRun | null;
 }
 
@@ -274,7 +298,14 @@ export class AgentManager {
     } catch (error) {
       if (over()) return;
       this.#deps.log(`Could not start the agent: ${describeError(error)}`);
-      this.#finish(live, run, 'failed', 'error', toUserError(error, 'AGENT_START_FAILED'));
+      const manifest = this.#deps.providers.get(bot.providerId);
+      this.#finish(
+        live,
+        run,
+        'failed',
+        'error',
+        explainAgentFailure(error, manifest, 'AGENT_START_FAILED'),
+      );
       return;
     }
 
@@ -324,6 +355,7 @@ export class AgentManager {
         );
       }
       this.#finish(live, run, 'completed', stop, null);
+      if (stop === 'end_turn') this.#deps.onTurnSucceeded?.(bot.providerId);
       return;
     }
 
@@ -333,6 +365,19 @@ export class AgentManager {
         this.#deps.log(
           `Agent exited during a turn (code ${end.exit?.exitCode ?? 'none'}, signal ${end.exit?.signal ?? 'none'}): ${end.stderrTail}`,
         );
+      }
+      if (run.killedBecause === null && !run.cancelRequested && end.exit?.exitCode === 137) {
+        this.#finish(
+          live,
+          run,
+          'failed',
+          'error',
+          new KozmoError(
+            'AGENT_CRASHED',
+            'The bot’s agent program was stopped because the computer ran out of memory.',
+          ).toUserError(),
+        );
+        return;
       }
       this.#finishAfterEnd(live, run);
       return;
@@ -345,7 +390,11 @@ export class AgentManager {
       return;
     }
     this.#deps.log(`Prompt failed: ${describeError(error)}`);
-    const userError = agentErrorToUserError(error);
+    const userError = explainAgentFailure(
+      error,
+      this.#deps.providers.get(bot.providerId),
+      'AGENT_ERROR',
+    );
     this.#finish(live, run, 'failed', 'error', userError);
     return;
   }
@@ -395,11 +444,14 @@ export class AgentManager {
     live.sessionId = null;
     const manifest = this.#deps.providers.get(bot.providerId);
     this.#deps.providers.assertSupports(manifest, computer.kind);
-    const launch = resolveAgentLaunch(manifest, bot, {
-      ...this.#deps.launchVariables(computer),
+    if (computer.kind === 'local') this.#deps.providers.assertInstalledLocally(manifest);
+    const preparation = await this.#deps.prepareAgent(bot, computer);
+    const launch = resolveAgentLaunch(manifest, bot, computer.kind, {
+      ...preparation.variables,
       home: computer.toAgentPath(computer.homePath),
     });
-    Object.assign(launch.env, await this.#deps.credentialsEnv(bot.providerId));
+    Object.assign(launch.env, preparation.env);
+    live.sessionMode = launch.sessionMode;
     const terminals = new ClientTerminals(computer, (terminalId, output) =>
       live.transcript.terminalOutput(terminalId, output),
     );
@@ -437,8 +489,17 @@ export class AgentManager {
           await computer.files.write(computer.fromAgentPath(request.path), request.content);
           return {};
         },
+        elicitUrl: (request) => Promise.resolve(this.#elicitUrl(live, request)),
       },
     });
+    if (preparation.authenticateWithApiKey && manifest.acpApiKeyAuthentication) {
+      try {
+        await connection.authenticateWithApiKey(this.#deps.timeouts.sessionMs);
+      } catch (error) {
+        connection.kill();
+        throw error;
+      }
+    }
     live.connection = connection;
     void connection.ended.then(() => {
       if (live.connection === connection) {
@@ -462,20 +523,25 @@ export class AgentManager {
     const caps = connection.capabilities;
     const cwd = computer.toAgentPath(computer.homePath);
     const instructions = buildInstructions(bot, computer);
+    const delivery = instructionsFor(manifest, computer.kind);
     const useSystemPrompt =
-      manifest.instructions.kind === 'system-prompt' &&
-      caps.sessionCapabilities?.systemPrompt != null;
+      delivery.kind === 'system-prompt' && caps.sessionCapabilities?.systemPrompt != null;
     const systemPrompt: Pick<acp.NewSessionRequest, 'systemPrompt'> = useSystemPrompt
       ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: instructions }] } }
       : {};
-    if (manifest.instructions.kind === 'file') {
-      await computer.files.write(
-        `${computer.homePath.replace(/\/$/, '')}/${manifest.instructions.fileName}`,
-        instructions,
-      );
+    const home = computer.homePath.replace(/\/$/, '');
+    if (delivery.kind === 'file') {
+      await computer.files.write(`${home}/${delivery.fileName}`, instructions);
+    } else if (delivery.kind === 'home-file' && computer.kind === 'container') {
+      await computer.files.write(`${home}/${delivery.path.replace(/^\/+/, '')}`, instructions);
     }
+    await ensureMemoryFile(computer);
     const prefixParts: string[] = [];
-    if (!useSystemPrompt && manifest.instructions.kind !== 'file') prefixParts.push(instructions);
+    const delivered =
+      useSystemPrompt ||
+      delivery.kind === 'file' ||
+      (delivery.kind === 'home-file' && computer.kind === 'container');
+    if (!delivered) prefixParts.push(instructions);
 
     let sessionId: string | null = null;
     let configOptions: acp.SessionConfigOption[] | null | undefined;
@@ -494,6 +560,7 @@ export class AgentManager {
         );
         sessionId = conversation.agentSessionId;
         configOptions = loaded.configOptions;
+        this.#reportModels(bot.providerId, loaded);
       } catch (error) {
         this.#deps.log(`session/load failed, starting a new session: ${describeError(error)}`);
       } finally {
@@ -512,6 +579,7 @@ export class AgentManager {
       );
       sessionId = checkResult(NewSessionResultSchema, created, 'session/new').sessionId;
       configOptions = created.configOptions;
+      this.#reportModels(bot.providerId, created);
       const history = historyContext(store, live.conversationId, live.run?.turn.id ?? null);
       if (history) prefixParts.push(history);
       const updated: Conversation = {
@@ -522,9 +590,57 @@ export class AgentManager {
       store.updateConversation(updated);
       this.#deps.events.emit('conversation.changed', { conversation: updated });
     }
+    if (live.sessionMode !== null)
+      await this.#applyMode(connection, sessionId, live.sessionMode, manifest);
     live.sessionId = sessionId;
     await this.#applyModel(connection, sessionId, bot, configOptions ?? null);
     return { sessionId, prefix: prefixParts.length > 0 ? prefixParts.join('\n\n') : null };
+  }
+
+  /** Puts the session in the mode the bot's autonomy needs; a refusal fails the turn. */
+  async #applyMode(
+    connection: AgentConnection,
+    sessionId: string,
+    modeId: string,
+    manifest: ProviderManifest,
+  ): Promise<void> {
+    try {
+      await withTimeout(
+        connection.agent.request(acp.methods.agent.session.setMode, { sessionId, modeId }),
+        this.#deps.timeouts.sessionMs,
+        () => new KozmoError('AGENT_TIMEOUT'),
+      );
+    } catch (error) {
+      this.#deps.log(`session/set_mode ${modeId} failed: ${describeError(error)}`);
+      throw new KozmoError(
+        'AGENT_START_FAILED',
+        `${manifest.name} refused to work with the autonomy chosen for this bot. Choose another autonomy level in the bot’s settings.`,
+        { detail: describeError(error), cause: error },
+      );
+    }
+  }
+
+  /** Models from `configOptions` (category `model`) or the non-standard `models` field. */
+  #reportModels(providerId: string, result: unknown): void {
+    const models = modelsFromSessionResult(result);
+    if (models.length > 0) this.#deps.onModels?.(providerId, models);
+  }
+
+  /** The agent asks the person to open a page: shown in the transcript as a link. */
+  #elicitUrl(
+    live: LiveConversation,
+    request: { url: string; message: string },
+  ): 'accept' | 'decline' {
+    let parsed: URL;
+    try {
+      parsed = new URL(request.url);
+    } catch {
+      return 'decline';
+    }
+    if (parsed.protocol !== 'https:') return 'decline';
+    const text = request.message.trim().slice(0, 500);
+    live.transcript.notice('info', `${text ? `${text} ` : ''}Open ${parsed.toString()}`, null);
+    return 'accept';
   }
 
   async #applyModel(
@@ -762,6 +878,19 @@ export class AgentManager {
     live.transcript.settleOpenToolCalls();
     if (error && state === 'failed') live.transcript.notice('error', error.message, error.code);
     this.#deps.batcher.flush(live.conversationId);
+    const bot = this.#deps.store.getBot(run.botId);
+    if (bot) {
+      try {
+        void this.#deps.computers
+          .get(bot.computerId)
+          .settle()
+          .catch((e: unknown) =>
+            this.#deps.log(`Settling the computer failed: ${describeError(e)}`),
+          );
+      } catch (e) {
+        this.#deps.log(`Settling the computer failed: ${describeError(e)}`);
+      }
+    }
     const now = this.#deps.now();
     run.turn = { ...run.turn, state, stopReason, error, endedAt: now };
     this.#deps.store.saveTurn(run.turn);
@@ -879,6 +1008,7 @@ export class AgentManager {
         connection: null,
         sessionId: null,
         replaying: false,
+        sessionMode: null,
         run: null,
       };
       this.#live.set(conversationId, live);
@@ -942,16 +1072,136 @@ function historyContext(
   return `Earlier in this conversation (for context; do not answer it again):\n\n${lines.join('\n\n')}`;
 }
 
-function agentErrorToUserError(error: unknown): UserError {
+/** The text and code of an ACP error, when it is one. */
+function requestErrorParts(error: unknown): { code: number; text: string } | null {
   if (error instanceof acp.RequestError) {
-    const code: ErrorCode =
-      error.code === -32000
-        ? 'NOT_SIGNED_IN'
-        : error.code === -32700 || error.code === -32600
-          ? 'AGENT_PROTOCOL'
-          : 'AGENT_ERROR';
-    return new KozmoError(code).toUserError();
+    const data: unknown = error.data;
+    const detail = typeof data === 'string' ? data : data === undefined ? '' : JSON.stringify(data);
+    return { code: error.code, text: `${error.message} ${detail}` };
   }
-  if (error instanceof KozmoError) return error.toUserError();
-  return new KozmoError('AGENT_PROTOCOL').toUserError();
+  return null;
+}
+
+/**
+ * Turns what went wrong with an agent into a user-safe error that says what fixes it, including
+ * the failures seen in containers (docs/providers.md): not signed in, modes refused as root or
+ * in an untrusted folder, the program missing, out of memory.
+ */
+export function explainAgentFailure(
+  error: unknown,
+  manifest: Pick<ProviderManifest, 'name' | 'notSignedInHint'>,
+  fallback: ErrorCode,
+): UserError {
+  if (error instanceof KozmoError) {
+    if (
+      error.code === 'AGENT_START_FAILED' &&
+      error.detail &&
+      /exited during initialize \(127\)|not found|No such file/i.test(error.detail)
+    ) {
+      return new KozmoError(
+        'AGENT_START_FAILED',
+        `${manifest.name} is not installed in this computer. Reset the computer, or on a local computer install it, then try again.`,
+      ).toUserError();
+    }
+    return error.toUserError();
+  }
+  const parts = requestErrorParts(error);
+  if (parts) {
+    if (/untrusted folder/i.test(parts.text)) {
+      return new KozmoError(
+        'AGENT_START_FAILED',
+        `${manifest.name} does not trust the bot’s folder, so it refused this autonomy level.`,
+      ).toUserError();
+    }
+    if (/not available in this session|root\/sudo/i.test(parts.text)) {
+      return new KozmoError(
+        'AGENT_START_FAILED',
+        `${manifest.name} refused full autonomy here. Choose another autonomy level in the bot’s settings.`,
+      ).toUserError();
+    }
+    if (
+      parts.code === -32000 ||
+      /auth(entication)? required|api key (is )?(missing|not valid)|incorrect api key|unauthori[sz]ed|401/i.test(
+        parts.text,
+      )
+    ) {
+      return new KozmoError('NOT_SIGNED_IN', manifest.notSignedInHint).toUserError();
+    }
+    if (parts.code === -32700 || parts.code === -32600)
+      return new KozmoError('AGENT_PROTOCOL').toUserError();
+    return new KozmoError(
+      fallback === 'AGENT_START_FAILED' ? 'AGENT_START_FAILED' : 'AGENT_ERROR',
+    ).toUserError();
+  }
+  return new KozmoError(fallback).toUserError();
+}
+
+/** Creates `~/MEMORY.md` when it does not exist, so the bot's first read finds it. */
+async function ensureMemoryFile(computer: Computer): Promise<void> {
+  const file = `${computer.homePath.replace(/\/$/, '')}/MEMORY.md`;
+  try {
+    await computer.files.stat(file);
+  } catch (error) {
+    if (!(error instanceof KozmoError) || error.code !== 'FILE_NOT_FOUND') throw error;
+    await computer.files.write(file, '# Memory\n\nNotes I keep for myself across conversations.\n');
+  }
+}
+
+interface ModelValue {
+  value: string;
+  name?: string | undefined;
+}
+const ModelValueSchema: z.ZodType<ModelValue> = z.object({
+  value: z.string().min(1).max(200),
+  name: z.string().max(200).optional(),
+});
+const SessionModelsSchema = z.object({
+  configOptions: z
+    .array(
+      z.object({
+        category: z.string().nullish(),
+        type: z.string().optional(),
+        options: z
+          .array(z.union([ModelValueSchema, z.object({ options: z.array(ModelValueSchema) })]))
+          .optional(),
+      }),
+    )
+    .nullish(),
+  models: z
+    .object({
+      availableModels: z
+        .array(
+          z.object({
+            modelId: z.string().min(1).max(200),
+            name: z.string().max(200).optional(),
+            description: z.string().nullish(),
+          }),
+        )
+        .optional(),
+    })
+    .nullish(),
+});
+
+/** Models a session result offers: `configOptions` first, else the unstable `models` field. */
+export function modelsFromSessionResult(result: unknown): ModelInfo[] {
+  const parsed = SessionModelsSchema.safeParse(result);
+  if (!parsed.success) return [];
+  const option = parsed.data.configOptions?.find(
+    (o) => o.category === 'model' && o.type === 'select',
+  );
+  const fromOptions: ModelValue[] = (option?.options ?? []).flatMap((o) =>
+    'value' in o ? [o] : o.options,
+  );
+  if (fromOptions.length > 0) {
+    return fromOptions.slice(0, 200).map((o) => ({
+      id: o.value,
+      label: (o.name ?? o.value).slice(0, 100) || o.value.slice(0, 100),
+      description: null,
+    }));
+  }
+  return (parsed.data.models?.availableModels ?? []).slice(0, 200).map((m) => ({
+    id: m.modelId,
+    label: (m.name ?? m.modelId).slice(0, 100) || m.modelId.slice(0, 100),
+    description: m.description ? m.description.slice(0, 300) : null,
+  }));
 }
