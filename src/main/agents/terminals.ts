@@ -3,6 +3,10 @@ import type * as acp from '@agentclientprotocol/sdk';
 import type { Computer, ComputerProcess, ProcessExit } from '../computers/computer';
 
 const DEFAULT_OUTPUT_LIMIT = 1024 * 1024;
+/** The most output Kozmo keeps for one terminal, whatever the agent asks for. */
+export const MAX_OUTPUT_LIMIT = 4 * 1024 * 1024;
+/** The most terminals one agent may have open at once. */
+export const MAX_TERMINALS = 32;
 
 interface ClientTerminal {
   process: ComputerProcess;
@@ -31,6 +35,8 @@ export class ClientTerminals {
   readonly #onOutput: (terminalId: string, output: string) => void;
   readonly #terminals = new Map<string, ClientTerminal>();
   #counter = 0;
+  /** Terminals being started (they count towards the limit). */
+  #starting = 0;
 
   constructor(computer: Computer, onOutput: (terminalId: string, output: string) => void) {
     this.#computer = computer;
@@ -44,20 +50,32 @@ export class ClientTerminals {
   }
 
   async create(request: acp.CreateTerminalRequest): Promise<acp.CreateTerminalResponse> {
+    if (this.#terminals.size + this.#starting >= MAX_TERMINALS) {
+      throw RequestError.invalidRequest(
+        undefined,
+        `At most ${MAX_TERMINALS} terminals may be open at once; release one first.`,
+      );
+    }
     const cwd = request.cwd ? this.#computer.fromAgentPath(request.cwd) : undefined;
     const env = Object.fromEntries((request.env ?? []).map((v) => [v.name, v.value]));
-    const process = await this.#computer.spawn({
-      command: request.command,
-      args: request.args ?? [],
-      env,
-      ...(cwd !== undefined ? { cwd } : {}),
-    });
+    this.#starting++;
+    let process: ComputerProcess;
+    try {
+      process = await this.#computer.spawn({
+        command: request.command,
+        args: request.args ?? [],
+        env,
+        ...(cwd !== undefined ? { cwd } : {}),
+      });
+    } finally {
+      this.#starting--;
+    }
     const terminalId = `term-${++this.#counter}`;
     const terminal: ClientTerminal = {
       process,
       output: '',
       truncated: false,
-      limit: request.outputByteLimit ?? DEFAULT_OUTPUT_LIMIT,
+      limit: Math.min(MAX_OUTPUT_LIMIT, request.outputByteLimit ?? DEFAULT_OUTPUT_LIMIT),
       exit: null,
     };
     this.#terminals.set(terminalId, terminal);

@@ -23,6 +23,7 @@
 //   title                                    renames the session
 //   notice                                   sends a notice
 //   oversize                                 sends values beyond every limit Kozmo stores
+//   flood                                    asks for huge terminal output and many terminals
 //   anything else                            echoes the prompt
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -578,6 +579,40 @@ async function runPrompt(session, prompt) {
         ],
       });
       await streamReply(`Outcome: ${response.outcome.outcome}.`);
+      return finish();
+    }
+    case 'flood': {
+      // A hostile agent: a terminal that keeps far more output than anyone needs, then as many
+      // terminals as it can open.
+      const node = (script, outputByteLimit) =>
+        request('terminal/create', {
+          sessionId: session.id,
+          command: process.execPath,
+          args: ['-e', script],
+          env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }],
+          cwd: session.cwd,
+          outputByteLimit,
+        });
+      const big = await node("process.stdout.write('x'.repeat(6 * 1024 * 1024))", 1e12);
+      await request('terminal/wait_for_exit', {
+        sessionId: session.id,
+        terminalId: big.terminalId,
+      });
+      const out = await request('terminal/output', {
+        sessionId: session.id,
+        terminalId: big.terminalId,
+      });
+      await request('terminal/release', { sessionId: session.id, terminalId: big.terminalId });
+      const ids = [];
+      try {
+        for (let i = 0; i < 100; i++)
+          ids.push((await node('setTimeout(() => {}, 30000)', 1024)).terminalId);
+      } catch {
+        // Refused: the limit is reached.
+      }
+      for (const terminalId of ids)
+        await request('terminal/release', { sessionId: session.id, terminalId });
+      await streamReply(`kept ${out.output.length} opened ${ids.length}`);
       return finish();
     }
     case 'model':

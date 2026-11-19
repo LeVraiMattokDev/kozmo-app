@@ -495,6 +495,17 @@ describe('ACP client against the fake agent', () => {
     expect(must(tool).title.length).toBeLessThanOrEqual(2000);
   });
 
+  it('bounds the output and the number of terminals an agent can hold', async () => {
+    const t = setup();
+    const { conversationId } = await createFakeBot(t);
+    const { turn, items } = await send(t, conversationId, 'flood');
+    expect(turn.state).toBe('completed');
+    const [, kept, opened] = /kept (\d+) opened (\d+)/.exec(botText(items)) ?? [];
+    expect(Number(kept)).toBeGreaterThan(0);
+    expect(Number(kept)).toBeLessThanOrEqual(4 * 1024 * 1024);
+    expect(Number(opened)).toBeLessThanOrEqual(32);
+  }, 60_000);
+
   it('cancels running turns and stops agents on shutdown', async () => {
     const t = setup();
     const { conversationId } = await createFakeBot(t);
