@@ -14,7 +14,9 @@ export const dialogs: { folder: string | null; files: string[]; save: string | n
 };
 
 /** A core that uses the engine under test, with test names and modest limits. */
-export function createContainerCore(options: { dataDir?: string } = {}): TestCore {
+export function createContainerCore(
+  options: { dataDir?: string; log?: (message: string) => void } = {},
+): TestCore {
   return createTestCore({
     ...(options.dataDir ? { dataDir: options.dataDir } : {}),
     platform: {
@@ -30,6 +32,7 @@ export function createContainerCore(options: { dataDir?: string } = {}): TestCor
         return { engine: result.engine, results: [result], invalid: [] };
       },
       containerLimits: { memoryBytes: 2 * gib, pids: 512, cpus: 2 },
+      ...(options.log ? { log: options.log } : {}),
     },
   });
 }

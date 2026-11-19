@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { build } from 'vite';
 import type { Item } from '../../src/shared/model';
 import { execToCompletion } from '../../src/main/computers/container/exec';
@@ -248,5 +248,62 @@ describe(`the fake agent in a container computer (${isPodman() ? 'Podman' : 'Doc
     await client.removeVolume(`${TEST_PREFIX}home-${started.computerId}`);
     client.close();
     removeDir(started.dataDir);
+  });
+});
+
+describe(`the idle stop of a container computer (${isPodman() ? 'Podman' : 'Docker'})`, () => {
+  it('lets a message that arrives while the idle sweep stops the computer wait, then run', async () => {
+    const logs: string[] = [];
+    const t = createContainerCore({ log: (message) => logs.push(message) });
+    try {
+      const { computerId, conversationId } = await createContainerBot(t);
+      expect((await sendAndWait(t, conversationId, 'hello')).state).toBe('completed');
+
+      // Hold the sweep at the moment it has closed the bot's agents and is about to stop the
+      // computer: the window in which a message can arrive.
+      const computer = t.core.liveComputer(computerId);
+      const stop = computer.stop.bind(computer);
+      let reached = (): void => undefined;
+      const stopping = new Promise<void>((resolve) => (reached = resolve));
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      computer.stop = async () => {
+        reached();
+        await gate;
+        await stop();
+      };
+      const sweep = t.core.stopIdleComputers(Date.now() + 24 * 60 * 60_000);
+      await stopping;
+
+      const { turn } = await t.call('conversations.send', {
+        conversationId,
+        text: 'slow seconds=5',
+      });
+      const states = (): string[] =>
+        t.events
+          .of('turn.changed')
+          .filter((e) => e.turn.id === turn.id)
+          .map((e) => e.turn.state);
+      // Either the turn waits for the stop (correct), or it runs on the computer being stopped.
+      await vi.waitFor(
+        () => {
+          if (!states().includes('running') && !logs.some((l) => l.includes(turn.id)))
+            throw new Error('the turn neither runs nor waits');
+        },
+        { timeout: 60_000, interval: 50 },
+      );
+      release();
+      await sweep;
+
+      await t.events.waitFor(
+        () => states().some((s) => ['completed', 'failed', 'cancelled'].includes(s)),
+        120_000,
+        'the turn to end',
+      );
+      expect(states().at(-1)).toBe('completed');
+      expect((await t.call('computers.get', { computerId })).state).toBe('running');
+    } finally {
+      await closeCore(t);
+    }
   });
 });

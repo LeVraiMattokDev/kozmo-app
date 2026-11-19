@@ -316,7 +316,7 @@ export class Core {
       void engine.check();
     }
     this.#idleTimer = setInterval(
-      () => void this.#stopIdleComputers(),
+      () => void this.stopIdleComputers(),
       this.#options.idleSweepMs ?? 60_000,
     );
     this.#idleTimer.unref();
@@ -343,27 +343,26 @@ export class Core {
     return [...hidden];
   }
 
-  /** Stops container computers nobody used for the idle time in the settings. */
-  async #stopIdleComputers(): Promise<void> {
+  /**
+   * Stops container computers nobody used for the idle time in the settings. Runs on a timer;
+   * `now` lets tests look at the computers as if that time had passed.
+   */
+  async stopIdleComputers(now = Date.now()): Promise<void> {
     const services = this.#services;
     if (!services) return;
     const minutes = services.store.getSettings().computerIdleStopMinutes;
     if (minutes === null) return;
-    const limit = Date.now() - minutes * 60_000;
+    const limit = now - minutes * 60_000;
     const busyComputers = new Set([...this.#terminals.values()].map((t) => t.computerId));
     for (const record of services.store.listComputers()) {
       if (record.kind !== 'container' || record.state !== 'running' || busyComputers.has(record.id))
         continue;
-      const activity = services.agents.activities(
-        services.store.listBots(true).filter((b) => b.id === record.botId),
-      );
-      if (activity.some((a) => a.state !== 'idle')) continue;
       const computer = services.computers.get(record.id);
       if (computer.lastActivityAt() > limit) continue;
-      this.#options.log(`Stopping idle computer ${record.id}`);
       try {
-        await services.agents.closeBot(record.botId);
-        await computer.stop();
+        // The agent manager checks that no turn runs and claims the bot in one step.
+        const stopped = await services.agents.stopIdleBot(record.botId, () => computer.stop());
+        if (stopped) this.#options.log(`Stopped idle computer ${record.id}`);
       } catch (error) {
         this.#options.log(`Could not stop idle computer ${record.id}: ${describeError(error)}`);
       }

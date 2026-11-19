@@ -155,6 +155,8 @@ export class AgentManager {
   readonly #deps: AgentManagerDeps;
   readonly #live = new Map<string, LiveConversation>();
   readonly #activity = new Map<string, BotActivityState>();
+  /** Bots whose idle computer is being stopped; settles when the stop is over, whatever its outcome. */
+  readonly #idleStops = new Map<string, Promise<void>>();
   #shuttingDown = false;
 
   constructor(deps: AgentManagerDeps) {
@@ -289,6 +291,14 @@ export class AgentManager {
     let prefix: string | null;
     // A turn cancelled while its agent starts is already finished; the agent is kept for later.
     try {
+      // The computer is being stopped because the bot was idle: let that finish, then start it
+      // again, rather than start an agent the stop would kill.
+      const idleStop = this.#idleStops.get(bot.id);
+      if (idleStop) {
+        this.#deps.log(`Turn ${run.turn.id} waits for the idle stop of bot ${bot.id}`);
+        await idleStop;
+        if (over()) return;
+      }
       await computer.start();
       if (over()) return;
       connection = await this.#ensureConnection(live, bot, computer);
@@ -968,6 +978,48 @@ export class AgentManager {
       )
       .map((live) => live.conversationId);
     await Promise.all(ids.map((id) => this.closeConversation(id)));
+  }
+
+  /**
+   * Stops a bot's agents, then its computer with `stopComputer`, when none of its conversations
+   * has a turn; returns false and does nothing otherwise. Deciding and claiming happen at once,
+   * so a message sent meanwhile is never lost to the stop: its turn waits until the stop is
+   * over and then starts the computer again. Conversations keep their transcript and their
+   * agent's session id, so the next turn loads the session.
+   */
+  async stopIdleBot(botId: string, stopComputer: () => Promise<void>): Promise<boolean> {
+    if (
+      this.#shuttingDown ||
+      this.#idleStops.has(botId) ||
+      this.#activityOf(botId).state !== 'idle'
+    )
+      return false;
+    const connections = [...this.#live.values()]
+      .filter((live) => this.#botOf(live) === botId)
+      .flatMap((live) => {
+        const connection = live.connection;
+        live.connection = null;
+        live.sessionId = null;
+        return connection ? [connection] : [];
+      });
+    const work = (async (): Promise<void> => {
+      for (const connection of connections) connection.kill();
+      await Promise.all(connections.map((connection) => connection.ended));
+      await stopComputer();
+    })();
+    // Waiting turns only need to know that the stop is over; its failure is the caller's.
+    const over = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#idleStops.set(botId, over);
+    void over.then(() => this.#idleStops.delete(botId));
+    await work;
+    return true;
+  }
+
+  #botOf(live: LiveConversation): string | null {
+    return live.run?.botId ?? this.#deps.store.getConversation(live.conversationId)?.botId ?? null;
   }
 
   /** Stops every agent; open turns end as cancelled. Used when the app quits. */
