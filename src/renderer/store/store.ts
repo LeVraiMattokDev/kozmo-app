@@ -9,32 +9,47 @@
  * Event rules (see `src/shared/api.ts`): events for a conversation whose transcript is not
  * loaded are dropped (loading reads everything already delivered); an `append` for an unknown
  * item means the transcript is out of step, so it is reloaded.
+ *
+ * Speed: switching bot or conversation never waits for the core when the data is already
+ * here. Conversation lists of every bot and the transcript of each bot's current conversation
+ * are fetched in idle time after start, so the first switch is as fast as the next ones.
  */
 import { createContext, useContext } from 'react';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import type { EventPayload, KozmoApi } from '../../shared/api';
 import { KozmoError, toUserError, type UserError } from '../../shared/errors';
-import type {
-  AppInfo,
-  Approval,
-  Bot,
-  BotActivity,
-  Computer,
-  Connection,
-  Conversation,
-  FirstRunState,
-  Item,
-  ItemChange,
-  ProviderInfo,
-  Settings,
-  Turn,
+import {
+  isTurnFinished,
+  type AppInfo,
+  type Approval,
+  type Bot,
+  type BotActivity,
+  type Computer,
+  type Connection,
+  type Conversation,
+  type EngineStatus,
+  type FirstRunState,
+  type Item,
+  type ItemChange,
+  type ProviderInfo,
+  type Settings,
+  type Turn,
 } from '../../shared/model';
+import {
+  isBoolean,
+  isRecordOf,
+  isString,
+  isStringArray,
+  readPref,
+  writePref,
+} from '../lib/persist';
 
-/**
- * How many items are loaded when a conversation opens, and per "load earlier". Small enough that
- * opening a conversation stays inside the 50 ms budget until the transcript is virtualised.
- */
+/** How many items are loaded when a conversation opens, and per "load earlier". */
 export const TRANSCRIPT_PAGE = 200;
+/** Loaded transcripts kept in memory besides the ones in use. */
+const TRANSCRIPT_CACHE = 10;
+
+export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface Transcript {
   /** Item ids in `seq` order. Changes only when items are added or the page grows. */
@@ -42,6 +57,13 @@ export interface Transcript {
   items: Record<string, Item>;
   hasMore: boolean;
   loading: boolean;
+  loadingEarlier: boolean;
+  error: UserError | null;
+}
+
+export interface ListState {
+  status: LoadStatus;
+  error: UserError | null;
 }
 
 export interface KozmoState {
@@ -49,58 +71,97 @@ export interface KozmoState {
   appInfo: AppInfo | null;
   /** The last error from an action, shown once by the interface. */
   lastError: UserError | null;
+  /** Increases with every new `lastError`, so the same error twice is shown twice. */
+  errorSerial: number;
   settings: Settings | null;
   firstRun: FirstRunState | null;
+  engine: EngineStatus | null;
   providers: ProviderInfo[];
   connections: Record<string, Connection>;
   bots: Record<string, Bot>;
+  /** Active bots in the person's order. */
   botOrder: string[];
+  /** The person's own order of bots, kept on this machine. */
+  customOrder: string[];
   activity: Record<string, BotActivity>;
   computers: Record<string, Computer>;
   conversations: Record<string, Conversation>;
-  /** Conversation ids per bot, most recently updated first. */
+  /** Active conversation ids per bot, most recently updated first. */
   conversationsByBot: Record<string, string[]>;
+  conversationLists: Record<string, ListState>;
+  /** Archived conversation ids per bot, once asked for. */
+  archivedByBot: Record<string, string[]>;
   transcripts: Record<string, Transcript>;
   /** The most recent turn of each conversation. */
   latestTurn: Record<string, Turn>;
   approvals: Record<string, Approval>;
+  /** Conversations with a reply the person has not seen. */
+  unread: Record<string, boolean>;
+  /** The conversation last open for each bot. */
+  lastConversationByBot: Record<string, string>;
   selectedBotId: string | null;
   selectedConversationId: string | null;
 }
 
 export interface KozmoActions {
   init: () => Promise<void>;
+  /** Fetches what switching will need, in idle time. */
+  prefetch: () => void;
   selectBot: (botId: string | null) => Promise<void>;
   selectConversation: (conversationId: string | null) => Promise<void>;
+  loadConversations: (botId: string) => Promise<void>;
+  loadArchived: (botId: string) => Promise<void>;
   loadEarlier: (conversationId: string) => Promise<void>;
+  reloadTranscript: (conversationId: string) => Promise<void>;
+  refreshEngine: () => Promise<void>;
+  reorderBot: (botId: string, toIndex: number) => void;
   /** Runs an API call; on failure records `lastError` and resolves to `null`. */
   run: <T>(action: () => Promise<T>) => Promise<T | null>;
+  reportError: (error: unknown) => void;
   clearError: () => void;
   dispose: () => void;
 }
 
 export type KozmoStore = StoreApi<KozmoState & KozmoActions>;
 
-const initialState: KozmoState = {
-  ready: false,
-  appInfo: null,
-  lastError: null,
-  settings: null,
-  firstRun: null,
-  providers: [],
-  connections: {},
-  bots: {},
-  botOrder: [],
-  activity: {},
-  computers: {},
-  conversations: {},
-  conversationsByBot: {},
-  transcripts: {},
-  latestTurn: {},
-  approvals: {},
-  selectedBotId: null,
-  selectedConversationId: null,
+const emptyTranscript: Transcript = {
+  itemIds: [],
+  items: {},
+  hasMore: false,
+  loading: false,
+  loadingEarlier: false,
+  error: null,
 };
+
+function initialState(): KozmoState {
+  return {
+    ready: false,
+    appInfo: null,
+    lastError: null,
+    errorSerial: 0,
+    settings: null,
+    firstRun: null,
+    engine: null,
+    providers: [],
+    connections: {},
+    bots: {},
+    botOrder: [],
+    customOrder: readPref('botOrder', [], isStringArray),
+    activity: {},
+    computers: {},
+    conversations: {},
+    conversationsByBot: {},
+    conversationLists: {},
+    archivedByBot: {},
+    transcripts: {},
+    latestTurn: {},
+    approvals: {},
+    unread: readPref('unread', {}, isRecordOf(isBoolean)),
+    lastConversationByBot: readPref('lastConversation', {}, isRecordOf(isString)),
+    selectedBotId: null,
+    selectedConversationId: null,
+  };
+}
 
 function byId<T>(list: readonly T[], key: (value: T) => string): Record<string, T> {
   const result: Record<string, T> = {};
@@ -111,10 +172,30 @@ function byId<T>(list: readonly T[], key: (value: T) => string): Record<string, 
 function sortConversationIds(
   ids: Iterable<string>,
   conversations: Record<string, Conversation>,
+  archived = false,
 ): string[] {
   return [...new Set(ids)]
-    .filter((id) => conversations[id] && conversations[id].archivedAt === null)
+    .filter((id) => {
+      const c = conversations[id];
+      return c !== undefined && (c.archivedAt !== null) === archived;
+    })
     .sort((a, b) => (conversations[b]?.updatedAt ?? 0) - (conversations[a]?.updatedAt ?? 0));
+}
+
+/** Active bots, in the person's order first, then oldest first. */
+export function orderBots(bots: Record<string, Bot>, customOrder: readonly string[]): string[] {
+  const rank = new Map(customOrder.map((id, index) => [id, index]));
+  return Object.values(bots)
+    .filter((b) => b.archivedAt === null)
+    .sort((a, b) => {
+      const ra = rank.get(a.id);
+      const rb = rank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return a.createdAt - b.createdAt;
+    })
+    .map((b) => b.id);
 }
 
 /** Applies `item.upsert` changes to a transcript. Returns `null` when it must be reloaded. */
@@ -148,58 +229,203 @@ export function applyItemChanges(
   return { ...transcript, itemIds, items };
 }
 
+const idle = (callback: () => void): void => {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(callback, { timeout: 500 });
+  else setTimeout(callback, 16);
+};
+
 export function createKozmoStore(api: KozmoApi): KozmoStore {
   const unsubscribers: (() => void)[] = [];
+  /** Recently used transcripts, most recent last. */
+  const recent: string[] = [];
+  const inflight = new Map<string, Promise<void>>();
 
   const store = createStore<KozmoState & KozmoActions>()((set, get) => {
-    const loadTranscript = async (conversationId: string): Promise<void> => {
-      set((s) => ({
-        transcripts: {
-          ...s.transcripts,
-          [conversationId]: {
-            itemIds: [],
-            items: {},
-            hasMore: false,
-            ...s.transcripts[conversationId],
-            loading: true,
-          },
-        },
-      }));
-      // Items last, and stored in the same task as their response arrives: the response
-      // contains every item event delivered before it, and later events apply on top.
-      const turns = await api.invoke('conversations.turns', { conversationId });
-      const page = await api.invoke('conversations.items', {
-        conversationId,
-        beforeSeq: null,
-        limit: TRANSCRIPT_PAGE,
-      });
-      const loaded = turns.at(-1);
-      set((s) => {
-        const known = s.latestTurn[conversationId];
-        const latest =
-          known && loaded && known.startedAt >= loaded.startedAt ? known : (loaded ?? known);
+    const touch = (conversationId: string): void => {
+      const index = recent.indexOf(conversationId);
+      if (index !== -1) recent.splice(index, 1);
+      recent.push(conversationId);
+    };
+
+    /** Drops transcripts nobody looks at, keeping running ones and the recent few. */
+    const evict = (): void => {
+      const s = get();
+      const loaded = Object.keys(s.transcripts);
+      if (loaded.length <= TRANSCRIPT_CACHE) return;
+      const keep = new Set(recent.slice(-TRANSCRIPT_CACHE));
+      if (s.selectedConversationId) keep.add(s.selectedConversationId);
+      for (const a of Object.values(s.activity)) if (a.conversationId) keep.add(a.conversationId);
+      for (const id of Object.values(s.lastConversationByBot)) keep.add(id);
+      const drop = loaded.filter((id) => !keep.has(id));
+      if (drop.length === 0) return;
+      set((state) => {
+        const dropped = new Set(drop);
         return {
+          transcripts: Object.fromEntries(
+            Object.entries(state.transcripts).filter(([id]) => !dropped.has(id)),
+          ),
+        };
+      });
+      for (const id of drop) {
+        const index = recent.indexOf(id);
+        if (index !== -1) recent.splice(index, 1);
+      }
+    };
+
+    const loadTranscript = (conversationId: string): Promise<void> => {
+      const existing = inflight.get(conversationId);
+      if (existing) return existing;
+      const promise = (async () => {
+        set((s) => ({
           transcripts: {
             ...s.transcripts,
             [conversationId]: {
-              itemIds: page.items.map((i) => i.id),
-              items: byId(page.items, (i) => i.id),
-              hasMore: page.hasMore,
-              loading: false,
+              ...emptyTranscript,
+              ...s.transcripts[conversationId],
+              loading: true,
+              error: null,
             },
           },
-          latestTurn: latest ? { ...s.latestTurn, [conversationId]: latest } : s.latestTurn,
-        };
-      });
+        }));
+        try {
+          const turnsRequest = api.invoke('conversations.turns', { conversationId });
+          // Items are stored in the same task as their response arrives: the response contains
+          // every item event delivered before it, and later events apply on top.
+          const page = await api.invoke('conversations.items', {
+            conversationId,
+            beforeSeq: null,
+            limit: TRANSCRIPT_PAGE,
+          });
+          set((s) => ({
+            transcripts: {
+              ...s.transcripts,
+              [conversationId]: {
+                ...emptyTranscript,
+                itemIds: page.items.map((i) => i.id),
+                items: byId(page.items, (i) => i.id),
+                hasMore: page.hasMore,
+              },
+            },
+          }));
+          const turns = await turnsRequest;
+          const loaded = turns.at(-1);
+          if (loaded) {
+            set((s) => {
+              const known = s.latestTurn[conversationId];
+              const latest = known && known.startedAt >= loaded.startedAt ? known : loaded;
+              return latest === known
+                ? {}
+                : { latestTurn: { ...s.latestTurn, [conversationId]: latest } };
+            });
+          }
+        } catch (error) {
+          set((s) => ({
+            transcripts: {
+              ...s.transcripts,
+              [conversationId]: {
+                ...emptyTranscript,
+                ...s.transcripts[conversationId],
+                loading: false,
+                error: toUserError(error),
+              },
+            },
+          }));
+        } finally {
+          inflight.delete(conversationId);
+        }
+        touch(conversationId);
+        evict();
+      })();
+      inflight.set(conversationId, promise);
+      return promise;
+    };
+
+    const ensureTranscript = (conversationId: string): Promise<void> => {
+      const existing = get().transcripts[conversationId];
+      touch(conversationId);
+      if (existing && !existing.error) return inflight.get(conversationId) ?? Promise.resolve();
+      return loadTranscript(conversationId);
+    };
+
+    const listRequests = new Map<string, Promise<void>>();
+    const loadConversations = (botId: string): Promise<void> => {
+      const existing = listRequests.get(botId);
+      if (existing) return existing;
+      const promise = (async () => {
+        set((s) => ({
+          conversationLists: {
+            ...s.conversationLists,
+            [botId]: { status: 'loading', error: null },
+          },
+        }));
+        try {
+          const conversations = await api.invoke('conversations.list', {
+            botId,
+            includeArchived: false,
+          });
+          set((s) => {
+            const all = { ...s.conversations, ...byId(conversations, (c) => c.id) };
+            return {
+              conversations: all,
+              conversationsByBot: {
+                ...s.conversationsByBot,
+                [botId]: sortConversationIds(
+                  [...conversations.map((c) => c.id), ...(s.conversationsByBot[botId] ?? [])],
+                  all,
+                ),
+              },
+              conversationLists: {
+                ...s.conversationLists,
+                [botId]: { status: 'ready', error: null },
+              },
+            };
+          });
+        } catch (error) {
+          set((s) => ({
+            conversationLists: {
+              ...s.conversationLists,
+              [botId]: { status: 'error', error: toUserError(error) },
+            },
+          }));
+        } finally {
+          listRequests.delete(botId);
+        }
+      })();
+      listRequests.set(botId, promise);
+      return promise;
     };
 
     const run = async <T>(action: () => Promise<T>): Promise<T | null> => {
       try {
         return await action();
       } catch (error) {
-        set({ lastError: error instanceof KozmoError ? error.toUserError() : toUserError(error) });
+        get().reportError(error);
         return null;
       }
+    };
+
+    const setLastConversation = (botId: string, conversationId: string): void => {
+      if (get().lastConversationByBot[botId] === conversationId) return;
+      set((s) => ({
+        lastConversationByBot: { ...s.lastConversationByBot, [botId]: conversationId },
+      }));
+      writePref('lastConversation', get().lastConversationByBot);
+    };
+
+    const markRead = (conversationId: string): void => {
+      if (!get().unread[conversationId]) return;
+      set((s) => {
+        const { [conversationId]: _seen, ...unread } = s.unread;
+        return { unread };
+      });
+      writePref('unread', get().unread);
+    };
+
+    const refreshApprovals = (): void => {
+      void run(async () => {
+        const approvals = await api.invoke('approvals.list', {});
+        set({ approvals: byId(approvals, (a) => a.id) });
+      });
     };
 
     const handlers: { [E in keyof EventHandlers]: EventHandlers[E] } = {
@@ -208,49 +434,94 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
         if (!transcript || transcript.loading) return;
         const next = applyItemChanges(transcript, changes);
         if (next === null) {
-          void run(() => loadTranscript(conversationId));
+          void loadTranscript(conversationId);
           return;
         }
         set((s) => ({ transcripts: { ...s.transcripts, [conversationId]: next } }));
       },
-      'turn.changed': ({ turn }) =>
-        set((s) => ({ latestTurn: { ...s.latestTurn, [turn.conversationId]: turn } })),
+      'turn.changed': ({ turn }) => {
+        set((s) => ({ latestTurn: { ...s.latestTurn, [turn.conversationId]: turn } }));
+        const s = get();
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        if (
+          isTurnFinished(turn.state) &&
+          (turn.conversationId !== s.selectedConversationId || hidden)
+        ) {
+          set((state) => ({ unread: { ...state.unread, [turn.conversationId]: true } }));
+          writePref('unread', get().unread);
+        }
+      },
       'conversation.changed': ({ conversation }) =>
         set((s) => {
           const conversations = { ...s.conversations, [conversation.id]: conversation };
+          const result: Partial<KozmoState> = { conversations };
           const known = s.conversationsByBot[conversation.botId];
-          if (!known) return { conversations };
-          return {
-            conversations,
-            conversationsByBot: {
+          if (known) {
+            result.conversationsByBot = {
               ...s.conversationsByBot,
               [conversation.botId]: sortConversationIds([...known, conversation.id], conversations),
-            },
-          };
+            };
+          } else if (s.conversationLists[conversation.botId]?.status !== 'loading') {
+            result.conversationsByBot = {
+              ...s.conversationsByBot,
+              [conversation.botId]: sortConversationIds([conversation.id], conversations),
+            };
+          }
+          const archived = s.archivedByBot[conversation.botId];
+          if (archived) {
+            result.archivedByBot = {
+              ...s.archivedByBot,
+              [conversation.botId]: sortConversationIds(
+                [...archived, conversation.id],
+                conversations,
+                true,
+              ),
+            };
+          }
+          return result;
         }),
       'conversation.removed': ({ conversationId, botId }) =>
         set((s) => {
           const { [conversationId]: _removed, ...conversations } = s.conversations;
           const { [conversationId]: _transcript, ...transcripts } = s.transcripts;
+          const lastConversationByBot =
+            s.lastConversationByBot[botId] === conversationId
+              ? Object.fromEntries(
+                  Object.entries(s.lastConversationByBot).filter(([key]) => key !== botId),
+                )
+              : s.lastConversationByBot;
+          const remaining = (s.conversationsByBot[botId] ?? []).filter(
+            (id) => id !== conversationId,
+          );
+          const wasSelected = s.selectedConversationId === conversationId;
           return {
             conversations,
             transcripts,
-            conversationsByBot: {
-              ...s.conversationsByBot,
-              [botId]: (s.conversationsByBot[botId] ?? []).filter((id) => id !== conversationId),
-            },
-            selectedConversationId:
-              s.selectedConversationId === conversationId ? null : s.selectedConversationId,
+            lastConversationByBot,
+            conversationsByBot: { ...s.conversationsByBot, [botId]: remaining },
+            archivedByBot: s.archivedByBot[botId]
+              ? {
+                  ...s.archivedByBot,
+                  [botId]: (s.archivedByBot[botId] ?? []).filter((id) => id !== conversationId),
+                }
+              : s.archivedByBot,
+            selectedConversationId: wasSelected
+              ? s.selectedBotId === botId
+                ? (remaining[0] ?? null)
+                : null
+              : s.selectedConversationId,
           };
         }),
       'bot.changed': ({ bot }) =>
         set((s) => {
           const bots = { ...s.bots, [bot.id]: bot };
-          const botOrder = Object.values(bots)
-            .filter((b) => b.archivedAt === null)
-            .sort((a, b) => a.createdAt - b.createdAt)
-            .map((b) => b.id);
-          return { bots, botOrder };
+          const botOrder = orderBots(bots, s.customOrder);
+          const leaving = bot.archivedAt !== null && s.selectedBotId === bot.id;
+          return {
+            bots,
+            botOrder,
+            ...(leaving ? { selectedBotId: null, selectedConversationId: null } : {}),
+          };
         }),
       'bot.removed': ({ botId }) =>
         set((s) => {
@@ -258,16 +529,18 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
           return {
             bots,
             botOrder: s.botOrder.filter((id) => id !== botId),
-            selectedBotId: s.selectedBotId === botId ? null : s.selectedBotId,
+            ...(s.selectedBotId === botId
+              ? { selectedBotId: null, selectedConversationId: null }
+              : {}),
           };
         }),
       'bot.activity': ({ activity }) => {
         set((s) => ({ activity: { ...s.activity, [activity.botId]: activity } }));
+        // Keep the transcript of a working conversation loaded, so its activity is live.
+        if (activity.conversationId && !get().transcripts[activity.conversationId])
+          void loadTranscript(activity.conversationId);
         // Approvals are few; refresh the list whenever a bot starts or stops waiting.
-        void run(async () => {
-          const approvals = await api.invoke('approvals.list', {});
-          set({ approvals: byId(approvals, (a) => a.id) });
-        });
+        refreshApprovals();
       },
       'computer.changed': ({ computer }) =>
         set((s) => ({ computers: { ...s.computers, [computer.id]: computer } })),
@@ -283,19 +556,19 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
     };
 
     return {
-      ...initialState,
+      ...initialState(),
       run,
+      reportError: (error) =>
+        set((s) => ({
+          lastError: error instanceof KozmoError ? error.toUserError() : toUserError(error),
+          errorSerial: s.errorSerial + 1,
+        })),
       clearError: () => set({ lastError: null }),
 
       async init() {
-        const subscribe = <E extends keyof EventHandlers>(
-          name: E,
-          handler: EventHandlers[E],
-        ): void => {
-          unsubscribers.push(api.on(name, handler));
-        };
-        for (const name of Object.keys(handlers) as (keyof EventHandlers)[])
-          subscribe(name, handlers[name]);
+        for (const name of Object.keys(handlers) as (keyof EventHandlers)[]) {
+          unsubscribers.push(api.on(name, handlers[name] as never));
+        }
         const appInfo = await api.invoke('app.info', {});
         if (appInfo.startupError) {
           set({ appInfo, ready: true });
@@ -312,78 +585,199 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
             api.invoke('computers.list', {}),
             api.invoke('approvals.list', {}),
           ]);
-        set({
+        const botMap = byId(bots, (b) => b.id);
+        set((s) => ({
           appInfo,
           settings,
           firstRun,
           providers,
           connections: byId(connections, (c) => c.providerId),
-          bots: byId(bots, (b) => b.id),
-          botOrder: bots.map((b) => b.id),
+          bots: botMap,
+          botOrder: orderBots(botMap, s.customOrder),
           activity: byId(activity, (a) => a.botId),
           computers: byId(computers, (c) => c.id),
           approvals: byId(approvals, (a) => a.id),
           ready: true,
+        }));
+        void get().refreshEngine();
+      },
+
+      prefetch() {
+        const { botOrder } = get();
+        void Promise.all(botOrder.map((botId) => loadConversations(botId))).then(() => {
+          // The transcript each bot would open with, one per idle period, nearest bots first.
+          const queue = botOrder.slice(0, 8);
+          const next = (): void => {
+            const botId = queue.shift();
+            if (botId === undefined) return;
+            const s = get();
+            const conversationId =
+              s.lastConversationByBot[botId] ?? s.conversationsByBot[botId]?.[0];
+            if (conversationId && s.conversations[conversationId] && !s.transcripts[conversationId])
+              void loadTranscript(conversationId).then(() => idle(next));
+            else idle(next);
+          };
+          idle(next);
         });
       },
 
       async selectBot(botId) {
-        set({ selectedBotId: botId, selectedConversationId: null });
-        if (botId === null) return;
+        const s = get();
+        if (botId === null) {
+          set({ selectedBotId: null, selectedConversationId: null });
+          return;
+        }
+        const remembered = s.lastConversationByBot[botId];
+        const list = s.conversationsByBot[botId];
+        const conversationId =
+          remembered && s.conversations[remembered] ? remembered : (list?.[0] ?? null);
+        set({ selectedBotId: botId, selectedConversationId: conversationId });
+        if (conversationId) {
+          markRead(conversationId);
+          void ensureTranscript(conversationId);
+        }
+        if (!list || s.conversationLists[botId]?.status === 'error') {
+          await loadConversations(botId);
+          const after = get();
+          if (after.selectedBotId === botId && after.selectedConversationId === null) {
+            const first = after.conversationsByBot[botId]?.[0];
+            if (first) await get().selectConversation(first);
+          }
+        }
+      },
+
+      async selectConversation(conversationId) {
+        if (conversationId === null) {
+          set({ selectedConversationId: null });
+          return;
+        }
+        const conversation = get().conversations[conversationId];
+        set({
+          selectedConversationId: conversationId,
+          ...(conversation ? { selectedBotId: conversation.botId } : {}),
+        });
+        if (conversation) setLastConversation(conversation.botId, conversationId);
+        markRead(conversationId);
+        await ensureTranscript(conversationId);
+      },
+
+      loadConversations,
+
+      async loadArchived(botId) {
         const conversations = await api.invoke('conversations.list', {
           botId,
-          includeArchived: false,
+          includeArchived: true,
         });
         set((s) => {
           const all = { ...s.conversations, ...byId(conversations, (c) => c.id) };
           return {
             conversations: all,
-            conversationsByBot: {
-              ...s.conversationsByBot,
+            archivedByBot: {
+              ...s.archivedByBot,
               [botId]: sortConversationIds(
                 conversations.map((c) => c.id),
                 all,
+                true,
               ),
             },
           };
         });
-        const first = conversations[0];
-        if (first && get().selectedBotId === botId) await get().selectConversation(first.id);
-      },
-
-      async selectConversation(conversationId) {
-        set({ selectedConversationId: conversationId });
-        if (conversationId === null) return;
-        const existing = get().transcripts[conversationId];
-        if (!existing || (!existing.loading && existing.itemIds.length === 0))
-          await loadTranscript(conversationId);
       },
 
       async loadEarlier(conversationId) {
         const transcript = get().transcripts[conversationId];
         const firstId = transcript?.itemIds[0];
         const first = firstId === undefined ? undefined : transcript?.items[firstId];
-        if (!transcript || !transcript.hasMore || !first) return;
-        const page = await api.invoke('conversations.items', {
-          conversationId,
-          beforeSeq: first.seq,
-          limit: TRANSCRIPT_PAGE,
-        });
+        if (!transcript || !transcript.hasMore || !first || transcript.loadingEarlier) return;
         set((s) => {
           const current = s.transcripts[conversationId];
-          if (!current) return {};
-          return {
-            transcripts: {
-              ...s.transcripts,
-              [conversationId]: {
-                ...current,
-                itemIds: [...page.items.map((i) => i.id), ...current.itemIds],
-                items: { ...byId(page.items, (i) => i.id), ...current.items },
-                hasMore: page.hasMore,
-              },
-            },
-          };
+          return current
+            ? {
+                transcripts: {
+                  ...s.transcripts,
+                  [conversationId]: { ...current, loadingEarlier: true },
+                },
+              }
+            : {};
         });
+        try {
+          const page = await api.invoke('conversations.items', {
+            conversationId,
+            beforeSeq: first.seq,
+            limit: TRANSCRIPT_PAGE,
+          });
+          set((s) => {
+            const current = s.transcripts[conversationId];
+            if (!current) return {};
+            const fresh = page.items.filter((i) => !(i.id in current.items));
+            return {
+              transcripts: {
+                ...s.transcripts,
+                [conversationId]: {
+                  ...current,
+                  itemIds: [...fresh.map((i) => i.id), ...current.itemIds],
+                  items: { ...byId(fresh, (i) => i.id), ...current.items },
+                  hasMore: page.hasMore,
+                  loadingEarlier: false,
+                },
+              },
+            };
+          });
+        } catch (error) {
+          set((s) => {
+            const current = s.transcripts[conversationId];
+            return current
+              ? {
+                  transcripts: {
+                    ...s.transcripts,
+                    [conversationId]: { ...current, loadingEarlier: false },
+                  },
+                }
+              : {};
+          });
+          throw error;
+        }
+      },
+
+      reloadTranscript: (conversationId) => loadTranscript(conversationId),
+
+      async refreshEngine() {
+        set((s) => ({
+          engine: s.engine
+            ? { ...s.engine, state: 'checking' }
+            : {
+                state: 'checking',
+                name: null,
+                version: null,
+                endpoint: null,
+                installHint: null,
+                error: null,
+              },
+        }));
+        try {
+          set({ engine: await api.invoke('computers.engine', {}) });
+        } catch (error) {
+          set({
+            engine: {
+              state: 'error',
+              name: null,
+              version: null,
+              endpoint: null,
+              installHint: null,
+              error: toUserError(error),
+            },
+          });
+        }
+      },
+
+      reorderBot(botId, toIndex) {
+        const order = [...get().botOrder];
+        const from = order.indexOf(botId);
+        if (from === -1) return;
+        order.splice(from, 1);
+        order.splice(Math.max(0, Math.min(order.length, toIndex)), 0, botId);
+        set((s) => ({ customOrder: order, botOrder: orderBots(s.bots, order) }));
+        writePref('botOrder', order);
       },
 
       dispose() {
@@ -433,3 +827,5 @@ export function useApi(): KozmoApi {
   if (!api) throw new Error('useApi must be used inside <ApiContext.Provider>');
   return api;
 }
+
+export const EMPTY_IDS: readonly string[] = Object.freeze([]);
