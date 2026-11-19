@@ -11,10 +11,11 @@ async function createApi(): Promise<KozmoApi | null> {
     console.error(`Listener for ${event} failed`, error);
   };
   if (window.kozmo) return createApiClient(window.kozmo, onListenerError);
-  // `npm run dev:ui`: the mock is only bundled in that mode.
+  // `npm run dev:ui`: the mock is only bundled in that mode. URL parameters pick a scenario,
+  // for example `?seed=empty&engine=missing` for the first run.
   if (import.meta.env.MODE === 'mock') {
-    const { createMockApi } = await import('./dev/mockApi');
-    return createMockApi({ onListenerError }).api;
+    const { createMockApi, mockOptionsFromSearch } = await import('./dev/mockApi');
+    return createMockApi({ ...mockOptionsFromSearch(location.search), onListenerError }).api;
   }
   return null;
 }

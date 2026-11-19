@@ -1,64 +1,298 @@
-import { useEffect } from 'react';
+import * as Tooltip from '@radix-ui/react-tooltip';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { KozmoApi } from '../../shared/api';
-import { ApiContext, StoreContext, useKozmo, type KozmoStore } from '../store/store';
-import { BotRail } from './BotRail';
-import { ConversationView } from './ConversationView';
+import { isString, readPref, writePref } from '../lib/persist';
+import {
+  ApiContext,
+  StoreContext,
+  useApi,
+  useKozmo,
+  useKozmoStore,
+  type KozmoStore,
+} from '../store/store';
+import { PANEL, RAIL, useUi } from '../store/ui';
+import { ActionsContext, createActions } from './actions';
+import { Workspace } from './conversation/Workspace';
+import { GlobalShortcuts } from './frame/GlobalShortcuts';
+import { KozmoMark } from './frame/Logo';
+import { Rail } from './frame/Rail';
+import { Resizer } from './frame/Resizer';
+import { Toasts } from './frame/Toasts';
+import { useMediaQuery } from './hooks';
+import { CommandPalette } from './palette/CommandPalette';
+import { ShortcutsDialog } from './palette/ShortcutsDialog';
+import { Button } from './primitives/Button';
+import { EmptyState, Skeleton } from './primitives/States';
+
+const ComputerPanel = lazy(() => import('./computer/ComputerPanel'));
+const ConnectionsPage = lazy(() => import('./connections/ConnectionsPage'));
+const SettingsPage = lazy(() => import('./settings/SettingsPage'));
+const BotEditor = lazy(() => import('./bots/BotEditor'));
+const FirstRun = lazy(() => import('./firstrun/FirstRun'));
 
 export function App({ api, store }: { api: KozmoApi; store: KozmoStore }) {
+  const actions = useMemo(() => createActions(api, store), [api, store]);
   useEffect(() => () => store.getState().dispose(), [store]);
   return (
     <ApiContext.Provider value={api}>
       <StoreContext.Provider value={store}>
-        <Shell />
+        <ActionsContext.Provider value={actions}>
+          <Tooltip.Provider delayDuration={500} skipDelayDuration={200}>
+            <Shell />
+          </Tooltip.Provider>
+        </ActionsContext.Provider>
       </StoreContext.Provider>
     </ApiContext.Provider>
   );
 }
 
-function Shell() {
-  const ready = useKozmo((s) => s.ready);
-  const startupError = useKozmo((s) => s.appInfo?.startupError ?? null);
+function useTheme(): void {
   const theme = useKozmo((s) => s.settings?.theme ?? 'system');
-
   useEffect(() => {
     if (theme === 'system') delete document.documentElement.dataset['theme'];
     else document.documentElement.dataset['theme'] = theme;
   }, [theme]);
+}
 
-  if (!ready) return <div className="p-6 text-muted">Starting…</div>;
+/** macOS draws its traffic lights over the top-left corner; leave room unless full screen. */
+function useTitleBar(): boolean {
+  const api = useApi();
+  const platform = useKozmo((s) => s.appInfo?.platform ?? null);
+  const [fullScreen, setFullScreen] = useState(false);
+  const inset = platform === 'darwin' && !fullScreen;
+  useEffect(() => {
+    if (platform !== 'darwin') return;
+    let live = true;
+    void api.invoke('window.getState', {}).then((state) => {
+      if (live) setFullScreen(state.fullScreen);
+    });
+    const off = api.on('window.changed', ({ state }) => setFullScreen(state.fullScreen));
+    return () => {
+      live = false;
+      off();
+    };
+  }, [api, platform]);
+  useEffect(() => {
+    if (platform === 'darwin') document.documentElement.dataset['titlebar'] = 'inset';
+    else delete document.documentElement.dataset['titlebar'];
+  }, [platform]);
+  return inset;
+}
+
+function Shell() {
+  const ready = useKozmo((s) => s.ready);
+  const startupError = useKozmo((s) => s.appInfo?.startupError ?? null);
+  useTheme();
+
+  if (!ready) return <Splash />;
   if (startupError) {
     return (
-      <div role="alert" className="p-6">
-        <h1 className="text-lg font-semibold">Kozmo cannot open its data</h1>
-        <p className="mt-2 text-muted">{startupError.message}</p>
+      <div role="alert" className="flex h-full items-center justify-center bg-bg p-8">
+        <div className="flex max-w-[440px] flex-col items-center gap-4 text-center">
+          <KozmoMark size={40} className="text-fg-3" />
+          <h1 className="text-xl font-semibold text-fg">Kozmo cannot open its data</h1>
+          <p className="text-sm text-fg-2">{startupError.message}</p>
+          <p className="text-xs text-fg-3">
+            Nothing was changed. Quit Kozmo, and open it again once the problem is solved.
+          </p>
+        </div>
       </div>
     );
   }
+  return <Frame />;
+}
+
+function Frame() {
+  const store = useKozmoStore();
+  const macInset = useTitleBar();
+  const view = useUi((s) => s.view);
+  const railWidth = useUi((s) => s.railWidth);
+  const railCollapsed = useUi((s) => s.railCollapsed);
+  const panelOpen = useUi((s) => s.panelOpen);
+  const panelWidth = useUi((s) => s.panelWidth);
+  const editorOpen = useUi((s) => s.editor.mode !== 'closed');
+  const selectedBotId = useKozmo((s) => s.selectedBotId);
+  const hasBots = useKozmo((s) => s.botOrder.length > 0);
+  const showFirstRun = useKozmo(
+    (s) => s.firstRun !== null && !s.firstRun.completed && s.botOrder.length === 0,
+  );
+  const firstRunDismissed = useUi((s) => s.firstRunDismissed);
+  const narrow = useMediaQuery('(max-width: 899px)');
+  const overlayPanel = useMediaQuery('(max-width: 1099px)');
+  const collapsed = railCollapsed || narrow;
+
+  // Start where the person left off, then fetch what switching will need.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const s = store.getState();
+    const saved = readPref('selectedBot', '', isString);
+    const target = s.bots[saved] && s.bots[saved].archivedAt === null ? saved : s.botOrder[0];
+    if (target) void s.selectBot(target);
+    s.prefetch();
+  }, [store]);
+  useEffect(() => {
+    if (selectedBotId) writePref('selectedBot', selectedBotId);
+  }, [selectedBotId]);
+
+  // Errors recorded by store actions become toasts.
+  const errorSerial = useKozmo((s) => s.errorSerial);
+  useEffect(() => {
+    const error = store.getState().lastError;
+    if (errorSerial > 0 && error) {
+      useUi.getState().toastError(error);
+      store.getState().clearError();
+    }
+  }, [errorSerial, store]);
+
+  // The computer panel mounts on first open and then stays, hidden, so terminals survive.
+  const [panelMounted, setPanelMounted] = useState(panelOpen);
+  if (panelOpen && !panelMounted) setPanelMounted(true);
+  const panelVisible = panelOpen && view === 'chat' && selectedBotId !== null;
+
+  const frameStyle = {
+    ['--rail-w' as string]: `${collapsed ? RAIL.collapsed : railWidth}px`,
+    ['--panel-w' as string]: `${panelWidth}px`,
+  } as CSSProperties;
+
   return (
-    <div className="grid h-full grid-cols-[240px_1fr] bg-bg text-text">
-      <BotRail />
-      <main className="flex min-h-0 flex-col">
-        <ErrorBanner />
-        <ConversationView />
+    <div data-frame className="flex h-full overflow-hidden bg-bg text-fg" style={frameStyle}>
+      <GlobalShortcuts />
+      <aside
+        className="relative h-full shrink-0"
+        style={{ width: 'var(--rail-w)' }}
+        aria-label="Sidebar"
+      >
+        <Rail collapsed={collapsed} macInset={macInset} />
+        {collapsed ? null : (
+          <Resizer
+            label="Resize the team"
+            side="right"
+            value={railWidth}
+            min={RAIL.min}
+            max={RAIL.max}
+            cssVar="--rail-w"
+            onCommit={(width) => useUi.getState().setRailWidth(width)}
+            onToggle={() => useUi.getState().setRailCollapsed(true)}
+          />
+        )}
+      </aside>
+
+      <main className="relative flex min-w-0 flex-1 flex-col" id="main">
+        {view === 'connections' ? (
+          <Suspense fallback={<PageFallback />}>
+            <ConnectionsPage />
+          </Suspense>
+        ) : view === 'settings' ? (
+          <Suspense fallback={<PageFallback />}>
+            <SettingsPage />
+          </Suspense>
+        ) : selectedBotId ? (
+          <Workspace botId={selectedBotId} />
+        ) : (
+          <NoBotSelected hasBots={hasBots} />
+        )}
       </main>
+
+      {panelMounted && selectedBotId ? (
+        <aside
+          aria-label="Computer"
+          hidden={!panelVisible}
+          className={
+            overlayPanel
+              ? 'anim-panel-in absolute top-0 right-0 bottom-0 z-30 border-l border-line bg-rail shadow-(--shadow-pop)'
+              : 'anim-panel-in relative h-full shrink-0 border-l border-line bg-rail'
+          }
+          style={{
+            width: overlayPanel ? 'min(var(--panel-w), calc(100vw - 72px))' : 'var(--panel-w)',
+          }}
+        >
+          <Resizer
+            label="Resize the computer panel"
+            side="left"
+            value={panelWidth}
+            min={PANEL.min}
+            max={PANEL.max}
+            cssVar="--panel-w"
+            onCommit={(width) => useUi.getState().setPanelWidth(width)}
+            onToggle={() => useUi.getState().setPanelOpen(false)}
+          />
+          <Suspense fallback={<PanelFallback />}>
+            <ComputerPanel botId={selectedBotId} visible={panelVisible} />
+          </Suspense>
+        </aside>
+      ) : null}
+
+      <CommandPalette />
+      <ShortcutsDialog />
+      {editorOpen ? (
+        <Suspense fallback={null}>
+          <BotEditor />
+        </Suspense>
+      ) : null}
+      {showFirstRun && !firstRunDismissed ? (
+        <Suspense fallback={<div className="fixed inset-0 z-40 bg-bg" />}>
+          <FirstRun />
+        </Suspense>
+      ) : null}
+      <Toasts />
     </div>
   );
 }
 
-function ErrorBanner() {
-  const error = useKozmo((s) => s.lastError);
-  const clear = useKozmo((s) => s.clearError);
-  if (!error) return null;
+function NoBotSelected({ hasBots }: { hasBots: boolean }) {
+  const newBot = () => useUi.getState().setEditor({ mode: 'create' });
   return (
-    <div
-      role="alert"
-      data-testid="error-banner"
-      className="flex items-center gap-3 border-b border-line bg-surface-2 px-4 py-2 text-danger"
-    >
-      <span className="flex-1">{error.message}</span>
-      <button type="button" className="text-muted underline" onClick={clear}>
-        Dismiss
-      </button>
+    <div className="drag-region flex flex-1 items-center justify-center">
+      {hasBots ? (
+        <EmptyState icon={<KozmoMark size={36} />} title="Pick a bot">
+          Choose someone from your team on the left to see what they are doing.
+        </EmptyState>
+      ) : (
+        <EmptyState
+          icon={<KozmoMark size={40} className="text-accent" />}
+          title="Build your team"
+          action={
+            <Button variant="primary" onClick={newBot}>
+              New bot
+            </Button>
+          }
+        >
+          A bot has a face, a job and its own computer. Make one and give it something to do.
+        </EmptyState>
+      )}
+    </div>
+  );
+}
+
+function Splash() {
+  return (
+    <div className="flex h-full bg-bg" aria-busy="true" aria-label="Kozmo is starting">
+      <div className="flex w-[248px] shrink-0 flex-col gap-3 border-r border-line bg-rail p-4">
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="mt-4 h-8 w-full" />
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center gap-3">
+            <Skeleton className="size-8 rounded-full" />
+            <Skeleton className="h-3 flex-1" />
+          </div>
+        ))}
+      </div>
+      <div className="flex-1" />
+    </div>
+  );
+}
+
+function PageFallback() {
+  return <div className="flex-1" />;
+}
+
+function PanelFallback() {
+  return (
+    <div className="flex flex-col gap-3 p-4">
+      <Skeleton className="h-5 w-40" />
+      <Skeleton className="h-8 w-full" />
     </div>
   );
 }
