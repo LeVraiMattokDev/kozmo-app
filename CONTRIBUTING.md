@@ -5,7 +5,6 @@
 ## Rules
 
 - **English everywhere**: code, comments, interface text, documentation and commit messages.
-- **No AI attribution.** No `Co-Authored-By` trailers, no "Generated with" lines, and no mention of an AI assistant as an author in commits, comments or documentation. Naming an agent program that Kozmo supports (for example Claude Code) is fine.
 - **Clean room.** Do not copy code from earlier Kozmo or MonoCode sources.
 - **Strict types.** TypeScript strict with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. No `any`, no non-null assertions, no swallowed errors.
 - **No holes presented as done.** Something not built yet rejects with a typed `NOT_AVAILABLE_YET` error and is listed as such, never a silent stub or a `TODO` that pretends to work.
