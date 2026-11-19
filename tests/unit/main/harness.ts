@@ -10,10 +10,11 @@ import type {
 } from '../../../src/shared/api';
 import { KozmoError } from '../../../src/shared/errors';
 import { checkEventPayload, dispatchCall, type EventSink } from '../../../src/shared/ipc';
-import { Core, type Platform } from '../../../src/main/core';
+import { Core, type CoreOptions, type Platform } from '../../../src/main/core';
 import type { AgentTimeouts } from '../../../src/main/agents/manager';
 
 export const fakeAgentPath = path.resolve('tests/fake-agent/agent.mjs');
+export const computerDir = path.resolve('computer');
 
 export interface RecordedEvent {
   name: EventName;
@@ -98,6 +99,7 @@ export function createTestCore(
     dataDir?: string;
     timeouts?: Partial<AgentTimeouts>;
     platform?: Partial<Platform>;
+    core?: Partial<CoreOptions>;
   } = {},
 ): TestCore {
   const dataDir = options.dataDir ?? mkdtempSync(path.join(tmpdir(), 'kozmo-core-'));
@@ -117,6 +119,12 @@ export function createTestCore(
       ...options.timeouts,
     },
     log: () => undefined,
+    computerDir,
+    enginePrefix: 'kozmo-test-',
+    // Unit tests never reach a real engine or a real agent program on this machine.
+    discover: () => Promise.resolve({ engine: null, results: [], invalid: [] }),
+    findProgram: () => null,
+    ...options.core,
   });
   let closed = false;
   return {

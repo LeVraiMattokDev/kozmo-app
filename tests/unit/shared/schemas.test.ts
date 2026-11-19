@@ -127,18 +127,21 @@ describe('providers', () => {
   it('resolves launch variables and model selection', () => {
     const launch = resolveAgentLaunch(
       fakeProvider,
-      { agentCommand: null, model: null },
-      { node: '/bin/node', fakeAgent: '/x/agent.mjs', home: '/h' },
+      { agentCommand: null, model: null, autonomy: 'ask' },
+      'local',
+      { node: '/bin/node', fakeAgent: '/x/agent.mjs', home: '/h', authDir: '/a' },
     );
     expect(launch).toEqual({
       command: '/bin/node',
       args: ['/x/agent.mjs'],
       env: { ELECTRON_RUN_AS_NODE: '1' },
+      sessionMode: null,
     });
     const withArg = resolveAgentLaunch(
       { ...fakeProvider, modelSelection: { kind: 'arg', flag: '--model' } },
-      { agentCommand: null, model: 'm1' },
-      { node: 'n', fakeAgent: 'f', home: 'h' },
+      { agentCommand: null, model: 'm1', autonomy: 'full' },
+      'local',
+      { node: 'n', fakeAgent: 'f', home: 'h', authDir: 'a' },
     );
     expect(withArg.args).toEqual(['f', '--model', 'm1']);
   });

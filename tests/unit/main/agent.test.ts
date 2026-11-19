@@ -535,22 +535,35 @@ describe('Core API', () => {
     await expect(t.call('bots.get', { botId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('says plainly that container computers and subscription sign-in are not available yet', async () => {
+  it('says plainly when a container bot has no engine to run on', async () => {
     const t = setup();
-    await expect(
-      t.call('bots.create', {
-        name: 'Box',
-        avatar: { body: 'round', face: 'smile', palette: 'ocean', accessory: 'none' },
-        role: '',
-        instructions: '',
-        providerId: 'custom',
-        model: null,
-        autonomy: null,
-        computer: { kind: 'container', image: null },
-        agentCommand: { command: 'agent', args: [], env: {} },
-      }),
-    ).rejects.toMatchObject({ code: 'NOT_AVAILABLE_YET' });
-    expect((await t.call('computers.engine', {})).state).toBe('missing');
+    const bot = await t.call('bots.create', {
+      name: 'Box',
+      avatar: { body: 'round', face: 'smile', palette: 'ocean', accessory: 'none' },
+      role: '',
+      instructions: '',
+      providerId: 'custom',
+      model: null,
+      autonomy: null,
+      computer: { kind: 'container', image: null },
+      agentCommand: { command: 'agent', args: [], env: {} },
+    });
+    expect(bot.autonomy).toBe('full');
+    const engine = await t.call('computers.engine', {});
+    expect(engine.state).toBe('missing');
+    expect(engine.installHint).toMatch(/Docker|Podman/);
+    const conversation = await t.call('conversations.create', { botId: bot.id, title: null });
+    const { turn } = await t.call('conversations.send', {
+      conversationId: conversation.id,
+      text: 'hello',
+    });
+    await t.events.waitFor(() =>
+      t.events.of('turn.changed').some((e) => e.turn.id === turn.id && e.turn.state === 'failed'),
+    );
+    const failed = t.events
+      .of('turn.changed')
+      .find((e) => e.turn.id === turn.id && e.turn.state === 'failed');
+    expect(failed?.turn.error?.code).toBe('ENGINE_MISSING');
     await expect(
       t.call('connections.signIn.start', {
         providerId: 'custom',

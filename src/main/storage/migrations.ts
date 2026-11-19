@@ -109,4 +109,12 @@ export const migrations: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 2,
+    name: 'verified connections',
+    up(db) {
+      // When a bot's request first succeeded with the connection's credential.
+      db.exec('ALTER TABLE connections ADD COLUMN verified_at INTEGER');
+    },
+  },
 ];

@@ -243,6 +243,12 @@ function start(): void {
       includeDevelopmentProviders: isDevelopment,
       timeouts: testTimeouts(),
       log,
+      computerDir: app.isPackaged
+        ? path.join(process.resourcesPath, 'computer')
+        : path.join(app.getAppPath(), 'computer'),
+      ...(process.env['KOZMO_ENGINE_PREFIX']
+        ? { enginePrefix: process.env['KOZMO_ENGINE_PREFIX'] }
+        : {}),
     });
 
     mainWindow = createWindow();

@@ -195,9 +195,12 @@ describe('Store', () => {
       detail: null,
       error: null,
       checkedAt: 5,
+      verified: true,
+      verifiedAt: 7,
     });
     store.setSecret('custom', new Uint8Array([1, 2, 3]));
     expect(store.getConnection('custom')).not.toHaveProperty('secret');
+    expect(store.getConnection('custom')).toMatchObject({ verified: true, verifiedAt: 7 });
     expect([...(store.getSecret('custom') ?? [])]).toEqual([1, 2, 3]);
     store.db.close();
   });

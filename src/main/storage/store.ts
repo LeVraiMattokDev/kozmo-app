@@ -121,6 +121,18 @@ export class Store {
     this.#setSetting('firstRun', state);
   }
 
+  /**
+   * A random id of this installation, created on first use. It labels the engine objects Kozmo
+   * creates, so two installations sharing an engine never touch each other's.
+   */
+  installationId(create: () => string): string {
+    const existing = this.#getSetting('installationId', z.string().regex(/^[a-z0-9-]{8,64}$/));
+    if (existing) return existing;
+    const id = create();
+    this.#setSetting('installationId', id);
+    return id;
+  }
+
   getWindowBounds<T>(schema: z.ZodType<T>): T | null {
     return this.#getSetting('windowBounds', schema);
   }
@@ -500,21 +512,25 @@ export class Store {
       detail: textOrNull(row, 'detail'),
       error: jsonOrNull(row, 'error', UserErrorSchema),
       checkedAt: intOrNull(row, 'checked_at'),
+      verified: intOrNull(row, 'verified_at') !== null,
+      verifiedAt: intOrNull(row, 'verified_at'),
     });
   }
 
   saveConnection(connection: Connection): void {
     this.db.run(
-      `INSERT INTO connections (provider_id, state, method, detail, error, checked_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO connections (provider_id, state, method, detail, error, checked_at, verified_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(provider_id) DO UPDATE SET state = excluded.state, method = excluded.method,
-          detail = excluded.detail, error = excluded.error, checked_at = excluded.checked_at`,
+          detail = excluded.detail, error = excluded.error, checked_at = excluded.checked_at,
+          verified_at = excluded.verified_at`,
       connection.providerId,
       connection.state,
       connection.method,
       connection.detail,
       errorOrNull(connection.error),
       connection.checkedAt,
+      connection.verified ? (connection.verifiedAt ?? connection.checkedAt ?? 0) : null,
     );
   }
 

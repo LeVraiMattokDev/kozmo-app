@@ -1,28 +1,36 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { accessSync, constants as fsConstants, promises as fs, mkdirSync, statSync } from 'node:fs';
+import os, { homedir } from 'node:os';
 import path from 'node:path';
 import type { CallName } from '../shared/api';
 import { KozmoError, describeError, type UserError } from '../shared/errors';
 import type { CallHandlers, EventSink } from '../shared/ipc';
-import {
-  defaultAutonomyFor,
-  type AppInfo,
-  type Bot,
-  type Connection,
-  type Conversation,
-  type FirstRunState,
-  type ProviderManifest,
-  type WindowState,
+import type {
+  AppInfo,
+  Bot,
+  Command,
+  Conversation,
+  FirstRunState,
+  ModelInfo,
+  WindowState,
 } from '../shared/model';
 import { ItemBatcher, realScheduler, type Scheduler } from './agents/batcher';
 import { AgentManager, defaultTimeouts, type AgentTimeouts } from './agents/manager';
+import { ConnectionService } from './connections/service';
 import type { Computer, ComputerTerminal } from './computers/computer';
-import { detectEngine } from './computers/container';
+import {
+  AUTH_MOUNT_ROOT,
+  EngineNames,
+  defaultLimits,
+  type ResourceLimits,
+} from './computers/container/spec';
+import { ToolsVolume } from './computers/container/tools';
+import type { DiscoveryEnvironment, DiscoveryResult } from './computers/engine/discovery';
+import { EngineService, hostEnvironment } from './computers/engine/service';
 import { computerPathBase } from './computers/paths';
 import { execHost } from './computers/process';
 import { ComputerRegistry, toPublicComputer } from './computers/registry';
-import { ProviderRegistry } from './providers';
+import { ProviderRegistry, autonomySetup, defaultAutonomy, signInSpec } from './providers';
 import { isSafeExternalUrl } from './security';
 import { Database } from './storage/database';
 import { Store } from './storage/store';
@@ -64,6 +72,22 @@ export interface CoreOptions {
   timeouts?: Partial<AgentTimeouts>;
   scheduler?: Scheduler;
   log: (message: string) => void;
+  /** The `computer/` folder (bootstrap and pinned versions) shipped with the app. */
+  computerDir: string;
+  /** Prefix of every engine object Kozmo creates ("kozmo-"; tests use "kozmo-test-"). */
+  enginePrefix?: string;
+  /** Engine discovery overrides (tests). */
+  discoveryEnvironment?: () => DiscoveryEnvironment;
+  discover?: (
+    environment: DiscoveryEnvironment,
+    explicit: string | null,
+  ) => Promise<DiscoveryResult>;
+  /** Finds a program on this machine's PATH (local agents); defaults to a real PATH search. */
+  findProgram?: (name: string) => string | null;
+  /** Resource limits of container computers; defaults from this machine's size. */
+  containerLimits?: ResourceLimits;
+  /** How often idle computers are looked for (default one minute). */
+  idleSweepMs?: number;
 }
 
 const platformName = (): AppInfo['platform'] =>
@@ -87,6 +111,32 @@ interface Services {
   computers: ComputerRegistry;
   agents: AgentManager;
   batcher: ItemBatcher;
+  engine: EngineService;
+  connections: ConnectionService;
+  names: EngineNames;
+}
+
+/** Finds an executable on this machine's PATH, the way a shell would. */
+export function findProgramOnPath(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const folders = (env['PATH'] ?? env['Path'] ?? '').split(path.delimiter).filter(Boolean);
+  const extensions =
+    process.platform === 'win32' ? (env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';') : [''];
+  for (const folder of folders) {
+    for (const extension of extensions) {
+      const candidate = path.join(folder, name + extension.toLowerCase());
+      try {
+        if (!statSync(candidate).isFile()) continue;
+        if (process.platform !== 'win32') accessSync(candidate, fsConstants.X_OK);
+        return candidate;
+      } catch {
+        // Not here.
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -100,11 +150,15 @@ export class Core {
   readonly #providers: ProviderRegistry;
   readonly #folderTokens = new Map<string, string>();
   readonly #terminals = new Map<string, { terminal: ComputerTerminal; computerId: string }>();
+  /** Models agents reported, per provider (refines the manifests' lists). */
+  readonly #seenModels = new Map<string, ModelInfo[]>();
+  #idleTimer: NodeJS.Timeout | null = null;
 
   constructor(options: CoreOptions) {
     this.#options = options;
     this.#providers = new ProviderRegistry({
       includeDevelopment: options.includeDevelopmentProviders,
+      findProgram: options.findProgram ?? ((name) => findProgramOnPath(name)),
     });
     let services: Services | null = null;
     let startupError: UserError | null = null;
@@ -124,7 +178,59 @@ export class Core {
     const { dataDir, events, log } = this.#options;
     mkdirSync(dataDir, { recursive: true });
     const store = new Store(Database.open(path.join(dataDir, 'kozmo.db')));
-    const computers = new ComputerRegistry(store, events, path.join(dataDir, 'computers'));
+    const instanceId = randomUUID().replace(/-/g, '').slice(0, 16);
+    const names = new EngineNames(
+      this.#options.enginePrefix ?? 'kozmo-',
+      store.installationId(() => randomUUID()),
+    );
+    const limits = this.#options.containerLimits ?? defaultLimits(os.totalmem(), os.cpus().length);
+    let computers: ComputerRegistry | null = null;
+    const engine = new EngineService({
+      environment: this.#options.discoveryEnvironment ?? hostEnvironment,
+      explicitEndpoint: () => store.getSettings().engineEndpoint,
+      discover: this.#options.discover,
+      log,
+      onChange: (status) => {
+        events.emit('engine.changed', { status });
+        const connection = engine.current();
+        if (status.state === 'found' && connection && computers) {
+          tools.invalidate();
+          void computers.reconcile(connection, log);
+        }
+      },
+    } as ConstructorParameters<typeof EngineService>[0]);
+    const tools = new ToolsVolume({
+      computerDir: this.#options.computerDir,
+      names,
+      instanceId,
+      limits,
+      log,
+    });
+    const hostUser =
+      typeof process.getuid === 'function' && typeof process.getgid === 'function'
+        ? { uid: process.getuid(), gid: process.getgid() }
+        : null;
+    computers = new ComputerRegistry(store, events, path.join(dataDir, 'computers'), {
+      context: { engine, tools, names, instanceId, hostUser, log },
+      config: (record) => {
+        const bot = store.getBot(record.botId);
+        const manifest = bot
+          ? this.#providers.list().find((p) => p.id === bot.providerId)
+          : undefined;
+        const subscription = manifest ? signInSpec(manifest, 'subscription') : null;
+        return {
+          image: record.image ?? tools.baseImage,
+          sharedFolders: record.sharedFolders,
+          // Only the bot's own provider's auth volume, never another provider's.
+          authVolumes:
+            manifest && subscription?.delivery.kind === 'shared-file'
+              ? [{ volume: names.auth(manifest.id), target: `${AUTH_MOUNT_ROOT}/${manifest.id}` }]
+              : [],
+          limits,
+        };
+      },
+    });
+    const registry = computers;
     const batcher = new ItemBatcher(
       {
         persist: (items) => store.saveItems(items, Date.now()),
@@ -133,25 +239,95 @@ export class Core {
       },
       this.#options.scheduler ?? realScheduler,
     );
+    let agentsRef: AgentManager | null = null;
+    const connections = new ConnectionService({
+      store,
+      providers: this.#providers,
+      events,
+      secrets: this.#options.platform.secrets,
+      engine,
+      tools,
+      names,
+      instanceId,
+      limits,
+      computers: registry,
+      closeProviderAgents: async (providerId) => {
+        const agents = agentsRef;
+        if (!agents) return;
+        for (const bot of store.listBots(true).filter((b) => b.providerId === providerId)) {
+          await agents.closeBot(bot.id);
+        }
+      },
+      runLocalCheck: (command: Command) =>
+        execHost(
+          {
+            command: command.command,
+            args: command.args,
+            cwd: homedir(),
+            env: { ...process.env, ...command.env },
+          },
+          { timeoutMs: 30_000 },
+        ).then((r) => r.exitCode === 0),
+      nodeExecutable: this.#options.nodeExecutable,
+      fakeAgentPath: this.#options.fakeAgentPath,
+      newId: randomUUID,
+      now: Date.now,
+      log,
+    });
     const agents = new AgentManager({
       store,
       events,
-      computers,
+      computers: registry,
       providers: this.#providers,
       batcher,
       timeouts: { ...defaultTimeouts, ...this.#options.timeouts },
-      launchVariables: () => ({
-        node: this.#options.nodeExecutable,
-        fakeAgent: this.#options.fakeAgentPath,
-      }),
-      credentialsEnv: (providerId) => this.#credentialsEnv(store, providerId),
+      prepareAgent: (bot, computer) => connections.prepareAgent(bot, computer),
+      onTurnSucceeded: (providerId) => connections.markVerified(providerId),
+      onModels: (providerId, models) => this.#seenModels.set(providerId, models),
       clientVersion: this.#options.platform.appVersion,
       newId: randomUUID,
       now: Date.now,
       log,
     });
+    agentsRef = agents;
     agents.recoverInterruptedTurns();
-    return { store, computers, agents, batcher };
+    if (registry.hasContainerComputers()) {
+      engine.watch(true);
+      void engine.check();
+    }
+    this.#idleTimer = setInterval(
+      () => void this.#stopIdleComputers(),
+      this.#options.idleSweepMs ?? 60_000,
+    );
+    this.#idleTimer.unref();
+    return { store, computers: registry, agents, batcher, engine, connections, names };
+  }
+
+  /** Stops container computers nobody used for the idle time in the settings. */
+  async #stopIdleComputers(): Promise<void> {
+    const services = this.#services;
+    if (!services) return;
+    const minutes = services.store.getSettings().computerIdleStopMinutes;
+    if (minutes === null) return;
+    const limit = Date.now() - minutes * 60_000;
+    const busyComputers = new Set([...this.#terminals.values()].map((t) => t.computerId));
+    for (const record of services.store.listComputers()) {
+      if (record.kind !== 'container' || record.state !== 'running' || busyComputers.has(record.id))
+        continue;
+      const activity = services.agents.activities(
+        services.store.listBots(true).filter((b) => b.id === record.botId),
+      );
+      if (activity.some((a) => a.state !== 'idle')) continue;
+      const computer = services.computers.get(record.id);
+      if (computer.lastActivityAt() > limit) continue;
+      this.#options.log(`Stopping idle computer ${record.id}`);
+      try {
+        await services.agents.closeBot(record.botId);
+        await computer.stop();
+      } catch (error) {
+        this.#options.log(`Could not stop idle computer ${record.id}: ${describeError(error)}`);
+      }
+    }
   }
 
   get #s(): Services {
@@ -177,13 +353,23 @@ export class Core {
   async shutdown(): Promise<void> {
     const services = this.#services;
     if (!services) return;
+    if (this.#idleTimer) clearInterval(this.#idleTimer);
+    this.#idleTimer = null;
     for (const { terminal } of this.#terminals.values()) terminal.close();
     this.#terminals.clear();
+    await services.connections.shutdown();
     await services.agents.shutdown();
     const settings = services.store.getSettings();
     if (!settings.keepComputersRunningOnQuit) await services.computers.stopAll();
+    else await services.computers.releaseAll();
+    services.engine.close();
     services.batcher.flushAll();
     services.store.db.close();
+  }
+
+  /** The engine objects' names (tests). */
+  get engineNames(): EngineNames | null {
+    return this.#services?.names ?? null;
   }
 
   // --- Helpers ---------------------------------------------------------------------------------
@@ -208,40 +394,6 @@ export class Core {
     this.#options.events.emit('conversation.changed', { conversation });
   }
 
-  #defaultConnection(manifest: ProviderManifest): Connection {
-    const onlyLocal = manifest.signIn.every((s) => s.method === 'local-login' && s.check === null);
-    return {
-      providerId: manifest.id,
-      state: onlyLocal ? 'connected' : 'disconnected',
-      method: onlyLocal ? 'local-login' : null,
-      detail: null,
-      error: null,
-      checkedAt: null,
-    };
-  }
-
-  #connection(providerId: string): Connection {
-    const manifest = this.#providers.get(providerId);
-    return this.#s.store.getConnection(providerId) ?? this.#defaultConnection(manifest);
-  }
-
-  #saveConnection(connection: Connection): Connection {
-    this.#s.store.saveConnection(connection);
-    this.#options.events.emit('connection.changed', { connection });
-    return connection;
-  }
-
-  async #credentialsEnv(store: Store, providerId: string): Promise<Record<string, string>> {
-    const manifest = this.#providers.get(providerId);
-    const apiKey = manifest.signIn.find((s) => s.method === 'api-key');
-    if (apiKey?.method !== 'api-key' || apiKey.delivery.kind !== 'env') return {};
-    const secret = store.getSecret(providerId);
-    if (!secret) return {};
-    const { secrets } = this.#options.platform;
-    if (!(await secrets.isAvailable())) throw new KozmoError('SECURE_STORAGE_UNAVAILABLE');
-    return { [apiKey.delivery.variable]: await secrets.decrypt(secret) };
-  }
-
   #firstRun(update?: (state: FirstRunState) => FirstRunState): FirstRunState {
     const current = this.#s.store.getFirstRun();
     if (!update) return current;
@@ -256,6 +408,15 @@ export class Core {
     const entry = this.#terminals.get(terminalId);
     if (!entry) throw new KozmoError('NOT_FOUND', 'This terminal has closed.');
     return entry.terminal;
+  }
+
+  #closeTerminalsOf(computerId: string): void {
+    for (const [id, entry] of this.#terminals) {
+      if (entry.computerId === computerId) {
+        entry.terminal.close();
+        this.#terminals.delete(id);
+      }
+    }
   }
 
   async #computerFor(computerId: string): Promise<Computer> {
@@ -330,100 +491,32 @@ export class Core {
 
       // Providers and connections
       'providers.list': () => this.#providers.list().map((m) => this.#providers.info(m)),
-      'providers.models': ({ providerId }) =>
-        this.#providers.get(providerId).models.map((m) => ({ ...m })),
-      'connections.list': () => this.#providers.list().map((m) => this.#connection(m.id)),
-      'connections.check': async ({ providerId }) => {
+      'providers.models': ({ providerId }) => {
         const manifest = this.#providers.get(providerId);
-        const current = this.#connection(providerId);
-        const localLogin = manifest.signIn.find((s) => s.method === 'local-login');
-        if (current.method === 'api-key') {
-          const hasSecret = this.#s.store.getSecret(providerId) !== null;
-          return this.#saveConnection({
-            ...current,
-            state: hasSecret ? 'connected' : 'disconnected',
-            checkedAt: Date.now(),
-          });
-        }
-        if (localLogin?.method === 'local-login') {
-          if (localLogin.check === null)
-            return this.#saveConnection({
-              ...this.#defaultConnection(manifest),
-              checkedAt: Date.now(),
-            });
-          this.#saveConnection({ ...current, state: 'checking' });
-          const result = await execHost(
-            {
-              command: localLogin.check.command,
-              args: localLogin.check.args,
-              cwd: homedir(),
-              env: { ...process.env, ...localLogin.check.env },
-            },
-            { timeoutMs: 30_000 },
-          ).catch(() => null);
-          const ok = result?.exitCode === 0;
-          return this.#saveConnection({
-            providerId,
-            state: ok ? 'connected' : 'disconnected',
-            method: 'local-login',
-            detail: null,
-            error: ok ? null : new KozmoError('NOT_SIGNED_IN').toUserError(),
-            checkedAt: Date.now(),
-          });
-        }
-        return current;
+        const seen = this.#seenModels.get(providerId) ?? [];
+        const known = new Set(seen.map((m) => m.id));
+        return [...seen, ...manifest.models.filter((m) => !known.has(m.id))].map((m) => ({ ...m }));
       },
-      'connections.setApiKey': async ({ providerId, apiKey }) => {
-        const manifest = this.#providers.get(providerId);
-        if (!manifest.signIn.some((s) => s.method === 'api-key')) {
-          throw new KozmoError('VALIDATION', `${manifest.name} does not use an API key.`);
-        }
-        if (!(await platform.secrets.isAvailable()))
-          throw new KozmoError('SECURE_STORAGE_UNAVAILABLE');
-        const encrypted = await platform.secrets.encrypt(apiKey);
-        return this.#s.store.transaction(() => {
-          const connection = this.#saveConnection({
-            providerId,
-            state: 'connected',
-            method: 'api-key',
-            detail: null,
-            error: null,
-            checkedAt: Date.now(),
-          });
-          this.#s.store.setSecret(providerId, encrypted);
-          return connection;
-        });
+      'connections.list': () => this.#s.connections.list(),
+      'connections.check': ({ providerId }) => this.#s.connections.check(providerId),
+      'connections.setApiKey': ({ providerId, apiKey }) =>
+        this.#s.connections.setApiKey(providerId, apiKey),
+      'connections.setSubscriptionToken': ({ providerId, token }) =>
+        this.#s.connections.setSubscriptionToken(providerId, token),
+      'connections.disconnect': ({ providerId }) => this.#s.connections.disconnect(providerId),
+      'connections.signIn.start': ({ providerId, method, cols, rows }) =>
+        this.#s.connections.startSignIn(providerId, method, { cols, rows }),
+      'connections.signIn.input': ({ signInId, data }) => {
+        this.#s.connections.signInInput(signInId, data);
+        return null;
       },
-      'connections.disconnect': ({ providerId }) => {
-        const manifest = this.#providers.get(providerId);
-        this.#s.store.setSecret(providerId, null);
-        return this.#saveConnection({
-          ...this.#defaultConnection(manifest),
-          checkedAt: Date.now(),
-        });
+      'connections.signIn.resize': ({ signInId, cols, rows }) => {
+        this.#s.connections.signInResize(signInId, { cols, rows });
+        return null;
       },
-      'connections.signIn.start': ({ providerId, method }) => {
-        const manifest = this.#providers.get(providerId);
-        if (!manifest.signIn.some((s) => s.method === method)) {
-          throw new KozmoError(
-            'VALIDATION',
-            `${manifest.name} does not offer this way to sign in.`,
-          );
-        }
-        // NOT IMPLEMENTED YET: subscription sign-in runs in a short-lived container computer.
-        throw new KozmoError(
-          'NOT_AVAILABLE_YET',
-          'Signing in with a subscription is not available in this version of Kozmo yet.',
-        );
-      },
-      'connections.signIn.input': () => {
-        throw new KozmoError('NOT_FOUND', 'This sign-in has ended.');
-      },
-      'connections.signIn.resize': () => {
-        throw new KozmoError('NOT_FOUND', 'This sign-in has ended.');
-      },
-      'connections.signIn.cancel': () => {
-        throw new KozmoError('NOT_FOUND', 'This sign-in has ended.');
+      'connections.signIn.cancel': ({ signInId }) => {
+        this.#s.connections.cancelSignIn(signInId);
+        return null;
       },
 
       // Bots
@@ -433,17 +526,13 @@ export class Core {
         const { store, computers } = this.#s;
         const manifest = this.#providers.get(input.providerId);
         this.#providers.assertSupports(manifest, input.computer.kind);
-        if (input.computer.kind === 'container') {
-          throw new KozmoError(
-            'NOT_AVAILABLE_YET',
-            'Container computers are not available in this version of Kozmo yet. Use a local computer.',
-          );
-        }
+        const autonomy = input.autonomy ?? defaultAutonomy(manifest, input.computer.kind);
+        autonomySetup(manifest, input.computer.kind, autonomy);
         if (manifest.start === null && input.agentCommand === null) {
           throw new KozmoError('VALIDATION', 'Give the command that starts this agent.');
         }
         let localPath: string | null = null;
-        if (input.computer.folderToken !== null) {
+        if (input.computer.kind === 'local' && input.computer.folderToken !== null) {
           localPath = this.#folderTokens.get(input.computer.folderToken) ?? null;
           if (localPath === null) throw new KozmoError('VALIDATION', 'Pick the folder again.');
         }
@@ -458,7 +547,7 @@ export class Core {
           instructions: input.instructions,
           providerId: input.providerId,
           model: input.model,
-          autonomy: input.autonomy ?? defaultAutonomyFor(input.computer.kind),
+          autonomy,
           computerId,
           agentCommand: manifest.start === null ? input.agentCommand : null,
           createdAt: now,
@@ -471,7 +560,7 @@ export class Core {
             botId,
             kind: input.computer.kind,
             localPath,
-            image: null,
+            image: input.computer.kind === 'container' ? input.computer.image : null,
             now,
           });
           store.insertBot(bot);
@@ -479,6 +568,10 @@ export class Core {
         });
         events.emit('computer.changed', { computer: toPublicComputer(computer) });
         this.#emitBot(bot);
+        if (computer.kind === 'container') {
+          this.#s.engine.watch(true);
+          void this.#s.engine.check();
+        }
         this.#firstRun((s) =>
           s.steps.bot === 'pending' ? { ...s, steps: { ...s.steps, bot: 'done' } } : s,
         );
@@ -493,6 +586,30 @@ export class Core {
         const providerChanged =
           next.providerId !== current.providerId ||
           JSON.stringify(next.agentCommand) !== JSON.stringify(current.agentCommand);
+        const kind = this.#s.computers.record(current.computerId).kind;
+        if (providerChanged || next.autonomy !== current.autonomy) {
+          const manifest = this.#providers.get(next.providerId);
+          if (
+            providerChanged &&
+            patch.autonomy === undefined &&
+            !manifest.computerKinds.includes(kind)
+          ) {
+            this.#providers.assertSupports(manifest, kind);
+          }
+          if (
+            providerChanged &&
+            patch.autonomy === undefined &&
+            !manifest.runtimes?.[kind]?.autonomy.some((a) => a.level === next.autonomy) &&
+            manifest.runtimes !== null
+          ) {
+            next.autonomy = defaultAutonomy(manifest, kind);
+          }
+          autonomySetup(manifest, kind, next.autonomy);
+        }
+        if (next.autonomy !== current.autonomy && !providerChanged) {
+          // The session mode follows the autonomy: restart the bot's agents.
+          await this.#s.agents.closeBot(botId);
+        }
         if (providerChanged) {
           const manifest = this.#providers.get(next.providerId);
           this.#providers.assertSupports(
@@ -542,7 +659,16 @@ export class Core {
             this.#terminals.delete(id);
           }
         }
-        await computers.get(bot.computerId).destroy({ eraseHome: eraseFiles });
+        try {
+          await computers.get(bot.computerId).destroy({ eraseHome: eraseFiles });
+        } catch (error) {
+          // Without its engine the container cannot be removed now; Kozmo removes what is left
+          // of deleted computers the next time it finds the engine.
+          if (!(error instanceof KozmoError && error.code === 'ENGINE_MISSING')) throw error;
+          this.#options.log(
+            `Deleted bot ${botId} while its engine was missing: ${describeError(error)}`,
+          );
+        }
         computers.forget(bot.computerId);
         store.transaction(() => {
           store.deleteBot(botId);
@@ -650,7 +776,7 @@ export class Core {
         this.#s.agents.respond(approvalId, optionId),
 
       // Computers
-      'computers.engine': () => detectEngine(),
+      'computers.engine': () => this.#s.engine.check(),
       'computers.list': () => this.#s.store.listComputers().map(toPublicComputer),
       'computers.get': ({ computerId }) => toPublicComputer(this.#s.computers.record(computerId)),
       'computers.start': async ({ computerId }) => {
@@ -666,12 +792,20 @@ export class Core {
       'computers.reset': async ({ computerId }) => {
         const record = this.#s.computers.record(computerId);
         await this.#s.agents.closeBot(record.botId);
-        await this.#s.computers.get(computerId).stop();
+        this.#closeTerminalsOf(computerId);
+        if (record.kind === 'local') {
+          await this.#s.computers.get(computerId).stop();
+          return toPublicComputer(this.#s.computers.record(computerId));
+        }
+        await this.#s.computers.get(computerId).destroy({ eraseHome: false });
+        this.#s.computers.forget(computerId);
+        await this.#s.computers.get(computerId).ensure();
         return toPublicComputer(this.#s.computers.record(computerId));
       },
       'computers.erase': async ({ computerId }) => {
         const record = this.#s.computers.record(computerId);
         await this.#s.agents.closeBot(record.botId);
+        this.#closeTerminalsOf(computerId);
         await this.#s.computers.get(computerId).destroy({ eraseHome: true });
         this.#s.computers.forget(computerId);
         for (const conversation of this.#s.store.listConversations(record.botId, true)) {
@@ -681,6 +815,7 @@ export class Core {
             this.#emitConversation(updated);
           }
         }
+        await this.#s.computers.get(computerId).ensure();
         return toPublicComputer(this.#s.computers.record(computerId));
       },
       'computers.stats': async ({ computerId }) => this.#s.computers.get(computerId).stats(),
@@ -695,6 +830,9 @@ export class Core {
         if (record.sharedFolders.some((f) => f.name === name)) throw new KozmoError('FILE_EXISTS');
         const picked = await platform.pickFolder('Share a folder');
         if (picked === null) return null;
+        const stat = await fs.stat(picked).catch(() => null);
+        if (!stat?.isDirectory())
+          throw new KozmoError('FILE_NOT_FOUND', 'That folder cannot be shared.');
         const next = {
           ...record,
           sharedFolders: [...record.sharedFolders, { name, hostPath: picked, readOnly }],
