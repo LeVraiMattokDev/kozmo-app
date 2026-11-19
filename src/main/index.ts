@@ -286,6 +286,11 @@ function start(): void {
       // The interface's canvas colour, so the window never flashes another colour.
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#101115' : '#fbfbfc',
       autoHideMenuBar: true,
+      // A packaged Linux build names its own icon: an AppImage that was never added to the
+      // menu has no desktop entry to take one from.
+      ...(process.platform === 'linux' && app.isPackaged
+        ? { icon: path.join(process.resourcesPath, 'icon.png') }
+        : {}),
       // macOS: the interface draws the top bar and leaves room for the traffic lights, which
       // sit centred in its 48 px header. Windows and Linux keep the system frame, which handles
       // snapping, resizing edges and window managers best.
@@ -306,7 +311,14 @@ function start(): void {
       },
     });
     if (saved?.maximized) window.maximize();
-    window.once('ready-to-show', () => window.show());
+    // Shown on its first painted frame. Some Wayland compositors never report that frame for a
+    // hidden window, so the loaded page and a short delay also show it.
+    const reveal = (): void => {
+      if (!window.isDestroyed() && !window.isVisible()) window.show();
+    };
+    window.once('ready-to-show', reveal);
+    window.webContents.once('did-finish-load', () => setTimeout(reveal, 150));
+    setTimeout(reveal, 3000);
 
     const remember = (): void => {
       if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
