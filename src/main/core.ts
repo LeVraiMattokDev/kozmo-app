@@ -126,6 +126,7 @@ interface Services {
   engine: EngineService;
   connections: ConnectionService;
   names: EngineNames;
+  tools: ToolsVolume;
 }
 
 /** Finds an executable on this machine's PATH, the way a shell would. */
@@ -320,7 +321,7 @@ export class Core {
       this.#options.idleSweepMs ?? 60_000,
     );
     this.#idleTimer.unref();
-    return { store, computers: registry, agents, batcher, engine, connections, names };
+    return { store, computers: registry, agents, batcher, engine, connections, names, tools };
   }
 
   /**
@@ -398,6 +399,8 @@ export class Core {
     this.#terminals.clear();
     await services.connections.shutdown();
     await services.agents.shutdown();
+    // A preparation in progress ends now rather than holding the quit (and running on after it).
+    await services.tools.close();
     const settings = services.store.getSettings();
     if (!settings.keepComputersRunningOnQuit) await services.computers.stopAll();
     else await services.computers.releaseAll();

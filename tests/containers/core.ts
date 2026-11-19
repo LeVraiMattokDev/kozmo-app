@@ -15,7 +15,7 @@ export const dialogs: { folder: string | null; files: string[]; save: string | n
 
 /** A core that uses the engine under test, with test names and modest limits. */
 export function createContainerCore(
-  options: { dataDir?: string; log?: (message: string) => void } = {},
+  options: { dataDir?: string; log?: (message: string) => void; enginePrefix?: string } = {},
 ): TestCore {
   return createTestCore({
     ...(options.dataDir ? { dataDir: options.dataDir } : {}),
@@ -26,7 +26,7 @@ export function createContainerCore(
     },
     timeouts: { initializeMs: 120_000, sessionMs: 120_000, cancelGraceMs: 2000 },
     core: {
-      enginePrefix: TEST_PREFIX,
+      enginePrefix: options.enginePrefix ?? TEST_PREFIX,
       discover: async () => {
         const result = await probeCandidate(testCandidate(), 5000);
         return { engine: result.engine, results: [result], invalid: [] };

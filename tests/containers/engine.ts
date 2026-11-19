@@ -87,10 +87,15 @@ export function stopPodmanServices(): void {
 }
 
 /**
- * Removes every container, volume and image named with the test prefix. Never touches anything
- * else on the engine.
+ * Removes every container, volume and image named with the test prefix (or `prefix`, which must
+ * start with it). Never touches anything else on the engine.
  */
-export async function removeTestObjects(options: { keepTools: boolean }): Promise<void> {
+export async function removeTestObjects(options: {
+  keepTools: boolean;
+  prefix?: string;
+}): Promise<void> {
+  const prefix = options.prefix ?? TEST_PREFIX;
+  if (!prefix.startsWith(TEST_PREFIX)) throw new Error(`${prefix} is not a test prefix`);
   const client = await testClient();
   try {
     const containers = await client.json(
@@ -98,7 +103,7 @@ export async function removeTestObjects(options: { keepTools: boolean }): Promis
       z.array(z.looseObject({ Id: z.string(), Names: z.array(z.string()).nullish() })),
     );
     for (const c of containers) {
-      if ((c.Names ?? []).some((n) => n.replace(/^\//, '').startsWith(TEST_PREFIX)))
+      if ((c.Names ?? []).some((n) => n.replace(/^\//, '').startsWith(prefix)))
         await client.removeContainer(c.Id);
     }
     const images = await client.json(
@@ -107,7 +112,7 @@ export async function removeTestObjects(options: { keepTools: boolean }): Promis
     );
     for (const image of images) {
       for (const tag of image.RepoTags ?? []) {
-        if (tag.replace(/^localhost\//, '').startsWith(TEST_PREFIX)) await client.removeImage(tag);
+        if (tag.replace(/^localhost\//, '').startsWith(prefix)) await client.removeImage(tag);
       }
     }
     const volumes = await client.json(
@@ -115,8 +120,8 @@ export async function removeTestObjects(options: { keepTools: boolean }): Promis
       z.looseObject({ Volumes: z.array(z.looseObject({ Name: z.string() })).nullish() }),
     );
     for (const v of volumes.Volumes ?? []) {
-      if (!v.Name.startsWith(TEST_PREFIX)) continue;
-      if (options.keepTools && v.Name === `${TEST_PREFIX}tools`) continue;
+      if (!v.Name.startsWith(prefix)) continue;
+      if (options.keepTools && v.Name === `${prefix}tools`) continue;
       await client.removeVolume(v.Name);
     }
   } finally {

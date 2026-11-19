@@ -314,6 +314,13 @@ export class ContainerComputer implements Computer {
       this.#setState('stopped');
       this.#progress({ step: 'container', label: 'The computer is ready', fraction: 1 }, true);
     } catch (error) {
+      if (error instanceof KozmoError && error.code === 'APP_CLOSING') {
+        // The app quit during the preparation: nothing is wrong, and nothing was created yet.
+        this.#containerId = null;
+        this.#setState('missing');
+        this.#progress({ step: 'container', label: error.message, fraction: null }, true);
+        throw error;
+      }
       const kozmo = this.#fail(error, true);
       this.#progress({ step: 'container', label: kozmo.message, fraction: null }, true);
       throw kozmo;

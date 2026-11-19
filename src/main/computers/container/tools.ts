@@ -10,7 +10,7 @@ import type { EngineConnection } from '../engine/service';
 import { ContainerProcess, execToCompletion } from './exec';
 import { LABEL, TOOLS_MOUNT, type EngineNames, type ResourceLimits } from './spec';
 import { packHostPath } from './tar';
-import { withTransientContainer } from './transient';
+import { withTransientContainer, type TransientContainer } from './transient';
 
 export type ProgressSink = (progress: Omit<ComputerProgress, 'computerId' | 'done'>) => void;
 
@@ -82,6 +82,9 @@ export class ToolsVolume {
   readonly #options: ToolsVolumeOptions;
   readonly #ready = new Set<string>();
   readonly #inflight = new Map<string, Promise<void>>();
+  /** Installer containers running now. */
+  readonly #installers = new Set<TransientContainer>();
+  #closed = false;
 
   constructor(options: ToolsVolumeOptions) {
     this.#options = options;
@@ -106,6 +109,21 @@ export class ToolsVolume {
       this.#inflight.set(key, run);
     }
     return run;
+  }
+
+  /**
+   * Stops preparing for good (the app quits): removes the installers running now, which ends
+   * their bootstrap where it is, and refuses new runs. The bootstrap is resumable, so the next
+   * start of the app carries on from what is complete, without downloading it again.
+   */
+  async close(): Promise<void> {
+    this.#closed = true;
+    await Promise.all([...this.#installers].map((installer) => installer.remove()));
+  }
+
+  /** Whether `close()` was called (read through a call: it changes while preparations await). */
+  isClosed(): boolean {
+    return this.#closed;
   }
 
   /** Forgets that the volume was ready (after the engine changed or the volume was removed). */
@@ -142,6 +160,17 @@ export class ToolsVolume {
   }
 
   async #ensure(connection: EngineConnection, onProgress: ProgressSink): Promise<void> {
+    if (this.#closed) throw new KozmoError('APP_CLOSING');
+    try {
+      await this.#prepare(connection, onProgress);
+    } catch (error) {
+      // Whatever failed once the installer was taken away is the quit, not a real problem.
+      if (this.isClosed()) throw new KozmoError('APP_CLOSING', undefined, { cause: error });
+      throw error;
+    }
+  }
+
+  async #prepare(connection: EngineConnection, onProgress: ProgressSink): Promise<void> {
     const { names, log } = this.#options;
     await this.ensureImage(connection, this.baseImage, onProgress);
     await connection.client.createVolume(names.tools, names.labels('tools'));
@@ -159,51 +188,64 @@ export class ToolsVolume {
         log,
       },
       async (installer) => {
-        const target = installer.target;
-        const current = await execToCompletion(target, {
-          command: 'cat',
-          args: [`${TOOLS_MOUNT}/.kozmo-fingerprint`],
-          env: {},
-          cwd: '/',
-        });
-        const pruneAllowed = !(await this.#computersRunning(connection));
-        if (current.exitCode === 0 && current.stdout.trim() === this.fingerprint) {
-          const pending = await execToCompletion(target, {
-            command: 'test',
-            args: ['-e', `${TOOLS_MOUNT}/.prune-pending`],
-            env: {},
-            cwd: '/',
-          });
-          if (pending.exitCode === 0 && pruneAllowed) {
-            await this.#upload(target);
-            await this.#bootstrap(target, ['--prune-only'], onProgress);
-          }
-          return;
-        }
-        log(
-          `Preparing the tools volume ${names.tools} (fingerprint ${this.fingerprint.slice(0, 12)})`,
-        );
-        onProgress({ step: 'tools', label: 'Installing the bots’ tools', fraction: 0 });
-        await this.#upload(target);
-        await this.#bootstrap(target, pruneAllowed ? [] : ['--no-prune'], onProgress);
-        const written = await execToCompletion(target, {
-          command: '/bin/sh',
-          args: [
-            '-c',
-            `printf %s "$1" > ${TOOLS_MOUNT}/.kozmo-fingerprint.tmp && mv -f ${TOOLS_MOUNT}/.kozmo-fingerprint.tmp ${TOOLS_MOUNT}/.kozmo-fingerprint`,
-            'sh',
-            this.fingerprint,
-          ],
-          env: {},
-          cwd: '/',
-        });
-        if (written.exitCode !== 0) {
-          throw new KozmoError('COMPUTER_UNAVAILABLE', undefined, {
-            detail: `Could not record the tools fingerprint: ${written.stderr}`,
-          });
+        this.#installers.add(installer);
+        try {
+          await this.#install(installer, connection, onProgress);
+        } finally {
+          this.#installers.delete(installer);
         }
       },
     );
+  }
+
+  async #install(
+    installer: TransientContainer,
+    connection: EngineConnection,
+    onProgress: ProgressSink,
+  ): Promise<void> {
+    const { names, log } = this.#options;
+    if (this.#closed) throw new KozmoError('APP_CLOSING');
+    const target = installer.target;
+    const current = await execToCompletion(target, {
+      command: 'cat',
+      args: [`${TOOLS_MOUNT}/.kozmo-fingerprint`],
+      env: {},
+      cwd: '/',
+    });
+    const pruneAllowed = !(await this.#computersRunning(connection));
+    if (current.exitCode === 0 && current.stdout.trim() === this.fingerprint) {
+      const pending = await execToCompletion(target, {
+        command: 'test',
+        args: ['-e', `${TOOLS_MOUNT}/.prune-pending`],
+        env: {},
+        cwd: '/',
+      });
+      if (pending.exitCode === 0 && pruneAllowed) {
+        await this.#upload(target);
+        await this.#bootstrap(target, ['--prune-only'], onProgress);
+      }
+      return;
+    }
+    log(`Preparing the tools volume ${names.tools} (fingerprint ${this.fingerprint.slice(0, 12)})`);
+    onProgress({ step: 'tools', label: 'Installing the bots’ tools', fraction: 0 });
+    await this.#upload(target);
+    await this.#bootstrap(target, pruneAllowed ? [] : ['--no-prune'], onProgress);
+    const written = await execToCompletion(target, {
+      command: '/bin/sh',
+      args: [
+        '-c',
+        `printf %s "$1" > ${TOOLS_MOUNT}/.kozmo-fingerprint.tmp && mv -f ${TOOLS_MOUNT}/.kozmo-fingerprint.tmp ${TOOLS_MOUNT}/.kozmo-fingerprint`,
+        'sh',
+        this.fingerprint,
+      ],
+      env: {},
+      cwd: '/',
+    });
+    if (written.exitCode !== 0) {
+      throw new KozmoError('COMPUTER_UNAVAILABLE', undefined, {
+        detail: `Could not record the tools fingerprint: ${written.stderr}`,
+      });
+    }
   }
 
   async #computersRunning(connection: EngineConnection): Promise<boolean> {

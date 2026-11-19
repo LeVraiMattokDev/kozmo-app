@@ -11,9 +11,10 @@ import {
   dialogs,
   isPodman,
   progressOf,
+  sendAndWait,
   sh,
 } from './core';
-import { TEST_PREFIX, testClient } from './engine';
+import { TEST_PREFIX, removeTestObjects, testClient } from './engine';
 
 const gib = 1024 ** 3;
 
@@ -340,3 +341,51 @@ async function shareFolder(
   const computer = await t.call('computers.shareFolder', { computerId, name, readOnly });
   expect(computer?.sharedFolders.some((f) => f.name === name)).toBe(true);
 }
+
+describe(`quitting during the first preparation (${isPodman() ? 'Podman' : 'Docker'})`, () => {
+  it('takes the installer away at once, and the next start carries on to a working computer', async () => {
+    // Objects of their own, so the tools volume is new whatever the other tests kept.
+    const prefix = `${TEST_PREFIX}quit-`;
+    const tools = `${prefix}tools`;
+    const client = await testClient();
+    const installers = async (): Promise<string[]> =>
+      (await client.listContainers(['app.kozmo.role=installer']))
+        .flatMap((c) => c.Names ?? [])
+        .filter((n) => n.replace(/^\//, '').startsWith(prefix));
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'kozmo-quit-'));
+    try {
+      await client.removeVolume(tools);
+      let t = createContainerCore({ dataDir, enginePrefix: prefix });
+      const { computerId, conversationId } = await createContainerBot(t);
+      const { turn } = await t.call('conversations.send', { conversationId, text: 'hello' });
+      // Quit a few components into the installation, with more to come.
+      await t.events.waitFor(
+        () =>
+          progressOf(t, computerId).some(
+            (p) => p.step === 'tools' && /\((3|4|5) of \d+\)/.test(p.label),
+          ),
+        15 * 60_000,
+        'the tools being installed',
+      );
+      await t.close();
+      expect(await installers()).toEqual([]);
+      const ended = t.events.of('turn.changed').filter((e) => e.turn.id === turn.id);
+      expect(ended.at(-1)?.turn.state).toBe('cancelled');
+      expect(t.events.of('computer.changed').at(-1)?.computer.state).toBe('missing');
+      // The preparation was stopped where it was, not waited for to the end.
+      expect(progressOf(t, computerId).map((p) => p.label)).not.toContain(
+        'The bots’ tools are ready',
+      );
+
+      t = createContainerCore({ dataDir, enginePrefix: prefix });
+      const result = await sendAndWait(t, conversationId, 'hello again', 15 * 60_000);
+      expect(result.state).toBe('completed');
+      expect(await installers()).toEqual([]);
+      await closeCore(t);
+    } finally {
+      client.close();
+      await removeTestObjects({ keepTools: false, prefix });
+      removeDir(dataDir);
+    }
+  });
+});
