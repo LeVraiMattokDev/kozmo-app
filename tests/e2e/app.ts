@@ -69,7 +69,23 @@ export async function launch(options: LaunchOptions): Promise<RunningApp> {
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
   await expect(page.getByTestId('bot-list')).toBeVisible();
+  // Someone without bots first sees the setup steps; the tests skip them.
+  if ((await page.locator('[data-frame]').getAttribute('data-first-run')) === 'true') {
+    await page.getByRole('button', { name: 'Skip setup' }).click();
+    await expect(page.getByTestId('first-run')).toHaveCount(0);
+  }
   return { app, page };
+}
+
+const autonomyLabels = {
+  ask: 'Asks first',
+  'auto-edit': 'Edits on its own',
+  full: 'Works on its own',
+} as const;
+
+/** The conversation on screen (other recent ones stay mounted, hidden). */
+export function activeView(page: Page) {
+  return page.locator('[data-conversation][data-active="true"]');
 }
 
 export async function createBot(
@@ -77,24 +93,35 @@ export async function createBot(
   name: string,
   autonomy: 'ask' | 'auto-edit' | 'full' = 'ask',
 ): Promise<void> {
-  await page.getByTestId('new-bot').click();
-  await page.getByTestId('bot-name-input').fill(name);
-  await page.getByTestId('provider-select').selectOption('fake');
-  await page.getByTestId('autonomy-select').selectOption(autonomy);
-  await page.getByTestId('create-bot').click();
+  await page
+    .getByRole('navigation', { name: 'Team' })
+    .getByRole('button', { name: 'New bot' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'New bot' });
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByRole('combobox', { name: 'Agent' }).click();
+  await page.getByRole('option', { name: /Fake agent/ }).click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${autonomyLabels[autonomy]}`) }).check();
+  await dialog.getByRole('button', { name: 'Create bot' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('bot-title')).toHaveText(name);
-  await expect(page.getByTestId('composer-input')).toBeVisible();
+  await expect(activeView(page).getByRole('textbox', { name: `Message ${name}` })).toBeVisible();
 }
 
 export async function send(page: Page, text: string): Promise<void> {
-  await page.getByTestId('composer-input').fill(text);
-  await page.getByTestId('send').click();
+  const view = activeView(page);
+  await view.getByTestId('composer-input').fill(text);
+  await view.getByTestId('send').click();
 }
 
 export async function waitForTurnState(page: Page, state: string): Promise<void> {
-  await expect(page.getByTestId('turn-state')).toHaveAttribute('data-state', state);
+  await expect(activeView(page).getByTestId('turn-state')).toHaveAttribute('data-state', state);
 }
 
 export function lastBotMessage(page: Page) {
-  return page.getByTestId('bot-message').last();
+  return activeView(page).getByTestId('bot-message').last();
+}
+
+export function lastNotice(page: Page) {
+  return activeView(page).getByTestId('notice').last();
 }

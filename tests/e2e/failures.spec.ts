@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import {
+  activeView,
   createBot,
   lastBotMessage,
+  lastNotice,
   launch,
   newDataDir,
   removeDataDir,
@@ -16,9 +18,7 @@ test('an agent crash fails the turn with a plain notice, and the next message wo
     await createBot(page, 'Crashy');
     await send(page, 'crash');
     await waitForTurnState(page, 'failed');
-    await expect(page.getByTestId('notice').last()).toHaveText(
-      'The bot’s agent program stopped unexpectedly.',
-    );
+    await expect(lastNotice(page)).toHaveText('The bot’s agent program stopped unexpectedly.');
     await send(page, 'hello again');
     await expect(lastBotMessage(page)).toHaveText('You said: hello again');
     await app.close();
@@ -35,9 +35,9 @@ test('an agent that ignores cancel is stopped after the grace period', async () 
     await send(page, 'hang');
     await expect(lastBotMessage(page)).toHaveText('I will now stop responding. ');
     await waitForTurnState(page, 'running');
-    await page.getByTestId('stop').click();
+    await activeView(page).getByRole('button', { name: 'Stop Stubborn' }).click();
     await waitForTurnState(page, 'cancelled');
-    await expect(page.getByTestId('notice').last()).toHaveText(
+    await expect(lastNotice(page)).toHaveText(
       'The bot did not stop in time, so Kozmo stopped its program.',
     );
     await send(page, 'still there?');
@@ -55,9 +55,7 @@ test('an agent that goes silent fails the turn', async () => {
     await createBot(page, 'Silent');
     await send(page, 'hang');
     await waitForTurnState(page, 'failed');
-    await expect(page.getByTestId('notice').last()).toHaveText(
-      'The bot’s agent program stopped responding.',
-    );
+    await expect(lastNotice(page)).toHaveText('The bot’s agent program stopped responding.');
     await app.close();
   } finally {
     removeDataDir(dataDir);
