@@ -208,6 +208,20 @@ export const FileContentSchema = z.object({
 });
 export type FileContent = z.infer<typeof FileContentSchema>;
 
+/** One place Kozmo looked for a container engine, and what it found there. */
+export const EngineAttemptSchema = z.object({
+  /** For example "Docker Desktop", "Podman", "DOCKER_HOST", "Your setting". */
+  label: z.string(),
+  endpoint: z.string(),
+  /**
+   * - `found`: an engine answered; `absent`: nothing there; `refused`: a socket that nobody
+   *   answers on; `denied`: this user may not use it; `unsupported`: an engine Kozmo cannot use
+   *   (too old, Windows containers, remote); `failed`: anything else.
+   */
+  outcome: z.enum(['found', 'absent', 'refused', 'denied', 'unsupported', 'failed']),
+});
+export type EngineAttempt = z.infer<typeof EngineAttemptSchema>;
+
 /** A container engine found (or not) on this machine. */
 export const EngineStatusSchema = z.object({
   state: z.enum(['checking', 'found', 'missing', 'error']),
@@ -219,8 +233,37 @@ export const EngineStatusSchema = z.object({
   /** Plain-words instructions to install one on this platform when none was found. */
   installHint: z.string().nullable(),
   error: UserErrorSchema.nullable(),
+  /** Which API family answered; `null` when none was found. */
+  kind: z.enum(['docker', 'podman']).nullable(),
+  /** True when containers run without root on this machine; `null` when unknown. */
+  rootless: z.boolean().nullable(),
+  /** Every place Kozmo looked, in order, for the explanation when none works. */
+  attempts: z.array(EngineAttemptSchema),
+  checkedAt: TimestampSchema.nullable(),
 });
 export type EngineStatus = z.infer<typeof EngineStatusSchema>;
+
+/**
+ * Progress while a computer is prepared (`computer.progress`). Steps run in this order; a step
+ * may be skipped when there is nothing to do.
+ * - `engine`: finding the container engine;
+ * - `image`: downloading the base image (`fraction` when the size is known);
+ * - `tools`: preparing the shared tools volume (agents, Node.js), shared by every bot;
+ * - `home`: creating the bot's home volume;
+ * - `container`: creating the container;
+ * - `starting`: starting it.
+ */
+export const ComputerProgressSchema = z.object({
+  computerId: IdSchema,
+  step: z.enum(['engine', 'image', 'tools', 'home', 'container', 'starting']),
+  /** Plain words, for example "Downloading the base image" or "Installing Codex (5 of 11)". */
+  label: z.string().max(300),
+  /** 0 to 1 when known. */
+  fraction: z.number().min(0).max(1).nullable(),
+  /** True on the last event of a preparation (success or failure; see `computer.changed`). */
+  done: z.boolean(),
+});
+export type ComputerProgress = z.infer<typeof ComputerProgressSchema>;
 
 /** An interactive terminal on a computer (also used for sign-in sessions). */
 export const TerminalSessionSchema = z.object({
@@ -255,6 +298,12 @@ export const InstructionsDeliverySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file'), fileName: FileNameSchema }),
   /** Sent as context before the first prompt of every session. */
   z.object({ kind: z.literal('prompt-prefix') }),
+  /**
+   * A file at a path relative to the agent's own home directory, for example
+   * `.config/opencode/AGENTS.md`. Only used in container computers, where the agent's home is
+   * the bot's home; on a local computer it would overwrite the person's own file.
+   */
+  z.object({ kind: z.literal('home-file'), path: z.string().min(1).max(500) }),
 ]);
 export type InstructionsDelivery = z.infer<typeof InstructionsDeliverySchema>;
 
@@ -277,6 +326,24 @@ export const CredentialDeliverySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('auth-volume'), mountPath: ComputerPathSchema }),
   /** Nothing to deliver: the agent uses what the machine is already signed in to. */
   z.object({ kind: z.literal('none') }),
+  /**
+   * One credential file shared by every bot of the provider: it lives in the provider's auth
+   * volume and `file` (relative to the bot's home) is a symlink to it. Refreshes by the agent
+   * write through the link, so every bot sees them.
+   */
+  z.object({ kind: z.literal('shared-file'), file: z.string().min(1).max(500) }),
+  /**
+   * A credential file kept in the OS keychain and copied (mode 0600) to `file` in each bot's
+   * home before its agent starts. `settings` names a JSON file merged with `merge` at the same
+   * time, for agents that also need a setting to use it.
+   */
+  z.object({
+    kind: z.literal('copied-file'),
+    file: z.string().min(1).max(500),
+    settings: z
+      .object({ file: z.string().min(1).max(500), merge: z.record(z.string(), z.unknown()) })
+      .nullable(),
+  }),
 ]);
 export type CredentialDelivery = z.infer<typeof CredentialDeliverySchema>;
 
@@ -290,6 +357,21 @@ export const SignInSpecSchema = z.discriminatedUnion('method', [
     /** Where the sign-in command leaves a long-lived token, when the provider offers one. */
     tokenOutput: z.enum(['stdout-token', 'auth-files']),
     delivery: CredentialDeliverySchema,
+    /** What the person signs in with, for example "Claude Pro or Max subscription". */
+    label: z.string().min(1).max(100),
+    /** Shown next to the sign-in terminal: what the person will be asked to do. */
+    instructions: z.string().max(1000),
+    /** Which accounts this unlocks, for example "ChatGPT Plus, Pro, Business". */
+    unlocks: z.string().max(300),
+    /**
+     * How Kozmo knows the sign-in worked:
+     * - `token-in-output`: a token matching `tokenPattern` was printed;
+     * - `exit-and-file`: the command exited 0 and the credential file exists;
+     * - `file-appears`: the credential file appeared (the command keeps running, Kozmo ends it).
+     */
+    completion: z.enum(['token-in-output', 'exit-and-file', 'file-appears']),
+    /** Regular expression source for `token-in-output`. */
+    tokenPattern: z.string().max(200).nullable(),
   }),
   z.object({
     method: z.literal('api-key'),
@@ -298,6 +380,18 @@ export const SignInSpecSchema = z.discriminatedUnion('method', [
     /** Where the person gets a key. Opened in the system browser. */
     helpUrl: z.url().nullable(),
     delivery: CredentialDeliverySchema,
+    /**
+     * For agents that accept keys of several vendors: the variable chosen by the key's prefix
+     * (first match wins). Empty means always `delivery`.
+     */
+    routing: z
+      .array(
+        z.object({
+          prefix: z.string().min(1).max(40),
+          variable: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+        }),
+      )
+      .max(16),
   }),
   z.object({
     method: z.literal('local-login'),
@@ -315,6 +409,32 @@ export const InstallStepSchema = z.object({
   skipIf: CommandSchema.nullable(),
 });
 export type InstallStep = z.infer<typeof InstallStepSchema>;
+
+/** What one autonomy level means for an agent. */
+export const AutonomySetupSchema = z.object({
+  level: AutonomySchema,
+  /** ACP session mode set on every new and loaded session; `null` when the agent has none. */
+  sessionMode: z.string().max(100).nullable(),
+  /** Extra environment for the agent at this level. */
+  env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(8192)),
+});
+export type AutonomySetup = z.infer<typeof AutonomySetupSchema>;
+
+/** How an agent runs on one kind of computer. */
+export const ProviderRuntimeSchema = z.object({
+  /** Starts the agent in ACP mode over stdio. */
+  start: CommandSchema,
+  /** Environment for every agent process (never secrets). */
+  env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(8192)),
+  /** Supported autonomy levels, with what each needs. */
+  autonomy: z.array(AutonomySetupSchema).min(1),
+  instructions: InstructionsDeliverySchema,
+  /** Programs that must be on this machine's PATH (local computers). */
+  programs: z.array(z.string().min(1)).max(8),
+  /** What to install when a program is missing (local computers). */
+  installHint: z.string().max(500).nullable(),
+});
+export type ProviderRuntime = z.infer<typeof ProviderRuntimeSchema>;
 
 /**
  * A provider manifest: everything Kozmo needs to know to run one kind of agent. Manifests live
@@ -344,8 +464,41 @@ export const ProviderManifestSchema = z.object({
   defaultModel: z.string().nullable(),
   modelSelection: ModelSelectionSchema,
   instructions: InstructionsDeliverySchema,
+  /**
+   * How the agent runs on each kind of computer. `null` (fake and custom agents) means: the
+   * top-level `start` and `instructions`, every autonomy level, no session mode.
+   */
+  runtimes: z
+    .object({
+      container: ProviderRuntimeSchema.nullable(),
+      local: ProviderRuntimeSchema.nullable(),
+    })
+    .nullable(),
+  /** True when the agent answers without any sign-in (OpenCode's free models). */
+  worksWithoutSignIn: z.boolean(),
+  /**
+   * After `initialize`, when the connection is an API key, call ACP `authenticate` with the
+   * agent's API-key method (the one whose `_meta` declares `api-key`), as Codex requires.
+   */
+  acpApiKeyAuthentication: z.boolean(),
+  /** What to do when the agent says it is not signed in, in plain words. */
+  notSignedInHint: z.string().max(300),
 });
 export type ProviderManifest = z.infer<typeof ProviderManifestSchema>;
+
+/** One way to connect a provider, as the interface shows it. */
+export const ConnectionMethodInfoSchema = z.object({
+  method: SignInMethodSchema,
+  /** For example "Claude Pro or Max subscription", "Anthropic API key". */
+  label: z.string(),
+  /** What the person will be asked to do. */
+  instructions: z.string(),
+  /** Which accounts this unlocks, when it is a subscription. */
+  unlocks: z.string().nullable(),
+  /** Where this connection works. */
+  computerKinds: z.array(ComputerKindSchema),
+});
+export type ConnectionMethodInfo = z.infer<typeof ConnectionMethodInfoSchema>;
 
 /** What the interface knows about a provider. */
 export const ProviderInfoSchema = z.object({
@@ -365,6 +518,23 @@ export const ProviderInfoSchema = z.object({
   /** False when this provider cannot run here yet; `unavailableReason` says why. */
   available: z.boolean(),
   unavailableReason: z.string().nullable(),
+  /** Autonomy levels a bot of this provider may use, per kind of computer (empty: not offered). */
+  autonomyLevels: z.object({ container: z.array(AutonomySchema), local: z.array(AutonomySchema) }),
+  /** Ways to connect, with what each needs from the person. */
+  connectionMethods: z.array(ConnectionMethodInfoSchema),
+  /** On a local computer: whether the agent program was found on this machine. */
+  local: z
+    .object({
+      found: z.boolean(),
+      /** The programs looked for, for example "claude-agent-acp". */
+      programs: z.array(z.string()),
+      installHint: z.string().nullable(),
+    })
+    .nullable(),
+  /** True when bots can talk without any connection (OpenCode's free models). */
+  worksWithoutSignIn: z.boolean(),
+  /** The agent version Kozmo was verified against. */
+  verifiedVersion: z.string().nullable(),
 });
 export type ProviderInfo = z.infer<typeof ProviderInfoSchema>;
 
@@ -380,6 +550,12 @@ export const ConnectionSchema = z.object({
   detail: z.string().max(200).nullable(),
   error: UserErrorSchema.nullable(),
   checkedAt: TimestampSchema.nullable(),
+  /**
+   * True once a bot's request to the model succeeded with this credential. No agent can check a
+   * credential without using it, so `connected` alone means "signed in, not yet verified".
+   */
+  verified: z.boolean(),
+  verifiedAt: TimestampSchema.nullable(),
 });
 export type Connection = z.infer<typeof ConnectionSchema>;
 
@@ -390,6 +566,12 @@ export const SignInSessionSchema = z.object({
   method: SignInMethodSchema,
   state: z.enum(['running', 'succeeded', 'failed', 'cancelled']),
   error: UserErrorSchema.nullable(),
+  /** The sign-in page the program printed (https only), once it did. */
+  link: z.string().max(4096).nullable(),
+  /** A one-time code to enter on that page, when the program printed one. */
+  userCode: z.string().max(100).nullable(),
+  /** What the person should do now, in plain words. */
+  instructions: z.string().max(1000).nullable(),
 });
 export type SignInSession = z.infer<typeof SignInSessionSchema>;
 

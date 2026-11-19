@@ -27,6 +27,7 @@ import {
   BotSchema,
   CommandSchema,
   ComputerPathSchema,
+  ComputerProgressSchema,
   ComputerSchema,
   ComputerStatsSchema,
   ConnectionSchema,
@@ -214,6 +215,17 @@ export const apiCalls = {
   ),
   /** Forgets the stored credential. Emits `connection.changed`. */
   'connections.disconnect': call(ProviderRef, ConnectionSchema),
+  /**
+   * Stores a subscription token the person copied from a sign-in (for example the token
+   * `claude setup-token` prints, when Kozmo could not read it from the terminal itself).
+   * Encrypted with the OS keychain; never returned. Rejects with `VALIDATION` when the provider
+   * has no token-based subscription or the text does not look like its token, and with
+   * `SECURE_STORAGE_UNAVAILABLE` when there is no keychain. Emits `connection.changed`.
+   */
+  'connections.setSubscriptionToken': call(
+    z.object({ providerId: IdSchema, token: z.string().trim().min(1).max(10_000) }).strict(),
+    ConnectionSchema,
+  ),
   /**
    * Starts the provider's own sign-in command in a short-lived computer and returns the session.
    * Output arrives as `signIn.output`; the end arrives as `signIn.changed`, followed by
@@ -489,6 +501,16 @@ export const apiEvents = {
   'bot.activity': z.object({ activity: BotActivitySchema }),
   /** A computer was created or changed state, shared folders or error. */
   'computer.changed': z.object({ computer: ComputerSchema }),
+  /**
+   * Progress while a computer is prepared (first start, reset, erase, tools update). Several
+   * per second at most; the final state arrives as `computer.changed`.
+   */
+  'computer.progress': z.object({ progress: ComputerProgressSchema }),
+  /**
+   * The container engine was found, went away or came back. Sent when Kozmo notices on its own
+   * (it re-checks while container computers exist) and after `computers.engine`.
+   */
+  'engine.changed': z.object({ status: EngineStatusSchema }),
   'computer.removed': z.object({ computerId: IdSchema }),
   /** A connection changed state. Never carries a secret. */
   'connection.changed': z.object({ connection: ConnectionSchema }),
