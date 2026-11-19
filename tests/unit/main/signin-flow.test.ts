@@ -77,11 +77,15 @@ describe('the sign-in state machine', () => {
     expect(cancelled.fileChecked(true)).toEqual([]);
   });
 
-  it('keeps the latest link when a program prints several', () => {
+  it('keeps the latest sign-in link, never documentation, terms or privacy pages', () => {
     const flow = new SignInFlow('exit-and-file', null);
     flow.started();
     flow.output('see https://docs.example.com/help.\r\n');
-    expect(flow.link).toBe('https://docs.example.com/help');
+    expect(flow.link).toBeNull();
+    // Gemini CLI shows its terms before the sign-in link.
+    flow.output('│ Terms of Services: https://geminicli.com/docs/resources/tos-privacy/ │\r\n');
+    flow.output('https://example.com/privacy and https://example.com/legal/terms\r\n');
+    expect(flow.link).toBeNull();
     flow.output('Open https://claude.com/cai/oauth/authorize?code=true&scope=user%3Ainference\r\n');
     expect(flow.link).toBe(
       'https://claude.com/cai/oauth/authorize?code=true&scope=user%3Ainference',

@@ -27,6 +27,12 @@ export function stripAnsi(text: string): string {
 }
 
 const URL_PATTERN = /https:\/\/[^\s"'<>`|│]+/g;
+/**
+ * Links sign-in programs print that are not where to sign in: documentation, terms and privacy
+ * notices (Gemini CLI shows its terms before the sign-in link). Never offered as the sign-in page.
+ */
+const NOT_A_SIGN_IN_PAGE =
+  /^https:\/\/(?:docs\.[^/]+|[^/]+\/(?:[^?#]*\/)?(?:docs?|help|terms|tos|privacy|legal|license)(?:[-/.?#]|$))/i;
 /** Device codes as Codex, OpenCode and Pi print them: `ABCD-12345`. */
 const CODE_PATTERN = /\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/;
 /** Output kept for detection; tokens and links appear near each other. */
@@ -94,7 +100,9 @@ export class SignInFlow {
     if (this.finished) return [];
     const events: FlowEvent[] = [];
     this.#text = (this.#text + stripAnsi(data)).slice(-WINDOW_CHARS);
-    const urls = [...this.#text.matchAll(URL_PATTERN)].map((m) => m[0].replace(/[.,;:)\]]+$/, ''));
+    const urls = [...this.#text.matchAll(URL_PATTERN)]
+      .map((m) => m[0].replace(/[.,;:)\]]+$/, ''))
+      .filter((u) => !NOT_A_SIGN_IN_PAGE.test(u));
     const url = urls[urls.length - 1];
     if (url && url !== this.#link && url.length <= 4096) {
       this.#link = url;
