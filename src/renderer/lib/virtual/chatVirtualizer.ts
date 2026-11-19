@@ -249,7 +249,14 @@ class Controller<R extends VirtualRow> {
     this.scrollTop = scroller.scrollTop;
     const max = Math.max(0, this.contentHeight - this.viewport);
     if (this.scrollTop >= max - BOTTOM_SLACK) this.setPinned(true);
-    else if (this.pinned && this.scrollTop < max - BOTTOM_SLACK * 3) this.setPinned(false);
+    else if (this.pinned && this.scrollTop < max - BOTTOM_SLACK * 3) {
+      // Content that just got shorter (an answered approval folding up) clamps scrollTop before
+      // its new height is measured. Only a person scrolling away unpins, so check the live
+      // height in this rare case before deciding.
+      const liveMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      if (this.scrollTop < liveMax - BOTTOM_SLACK * 3) this.setPinned(false);
+      else this.stickToBottom();
+    }
     if (this.computeRange()) this.onRender();
   };
 
