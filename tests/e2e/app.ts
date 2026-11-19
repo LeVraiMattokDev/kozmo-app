@@ -60,21 +60,25 @@ function chromiumArgs(): string[] {
   return args;
 }
 
-/** Saves an engine address where nothing answers, as a person could in Settings. */
-export function pointAtDeadEngine(dataDir: string): void {
+/** Saves an engine address in the profile's settings, as a person could in Settings. */
+export function pointAtEngine(dataDir: string, endpoint: string): void {
   const db = Database.open(path.join(dataDir, 'kozmo.db'));
   try {
     const store = new Store(db);
-    store.saveSettings({
-      ...store.getSettings(),
-      engineEndpoint:
-        process.platform === 'win32'
-          ? 'npipe:////./pipe/kozmo-test-no-engine'
-          : `unix://${path.join(dataDir, 'no-engine.sock')}`,
-    });
+    store.saveSettings({ ...store.getSettings(), engineEndpoint: endpoint });
   } finally {
     db.close();
   }
+}
+
+/** Saves an engine address where nothing answers. */
+export function pointAtDeadEngine(dataDir: string): void {
+  pointAtEngine(
+    dataDir,
+    process.platform === 'win32'
+      ? 'npipe:////./pipe/kozmo-test-no-engine'
+      : `unix://${path.join(dataDir, 'no-engine.sock')}`,
+  );
 }
 
 export async function launch(options: LaunchOptions): Promise<RunningApp> {
