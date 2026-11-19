@@ -103,9 +103,12 @@ export function EngineCard({
       ? 'Each bot gets its own isolated computer.'
       : engineSeen && engine.state === 'missing'
         ? 'Bots with their own computer wait until it is back. Start it again; Kozmo notices by itself.'
-        : (engine.error?.message ??
-          engine.installHint ??
-          'Bots need one for their own isolated computers.');
+        : engine.state === 'missing' || notYet
+          ? notYet
+            ? (engine.error?.message ?? '')
+            : 'Bots need one for their own isolated computers. Without one, they can still work on this machine.'
+          : (engine.error?.message ?? 'Bots need one for their own isolated computers.');
+  const explicit = engine?.attempts.some((a) => a.label === 'Your setting') ?? false;
 
   return (
     <div
@@ -207,6 +210,12 @@ export function EngineCard({
                   </li>
                 ))}
               </ul>
+              {explicit ? (
+                <p className="mt-2 text-xs text-fg-2">
+                  Kozmo only uses the engine address set in Settings. Clear it there to let Kozmo
+                  look in the usual places.
+                </p>
+              ) : null}
               {engine.checkedAt ? (
                 <p className="mt-2 text-2xs text-fg-3">
                   Kozmo looks again every few seconds. Last checked {formatTime(engine.checkedAt)}.

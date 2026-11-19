@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -28,6 +28,8 @@ export interface LaunchOptions {
    * machine's engine, as a person's app would.
    */
   engine?: 'none' | 'host';
+  /** Leave the first-run steps on screen instead of skipping them. */
+  keepFirstRun?: boolean;
   /**
    * Run a packaged build instead of `out/` (path to its executable). Defaults to
    * KOZMO_E2E_EXECUTABLE, so the whole suite can run against an installer's output.
@@ -97,7 +99,10 @@ export async function launch(options: LaunchOptions): Promise<RunningApp> {
   await page.waitForLoadState('domcontentloaded');
   await expect(page.getByTestId('bot-list')).toBeVisible();
   // Someone without bots first sees the setup steps; the tests skip them.
-  if ((await page.locator('[data-frame]').getAttribute('data-first-run')) === 'true') {
+  if (
+    !options.keepFirstRun &&
+    (await page.locator('[data-frame]').getAttribute('data-first-run')) === 'true'
+  ) {
     await page.getByRole('button', { name: 'Skip setup' }).click();
     await expect(page.getByTestId('first-run')).toHaveCount(0);
   }
@@ -117,9 +122,11 @@ export function activeView(page: Page) {
 
 /** Chooses an option of a choice list by clicking its row, as a person does. */
 export async function choose(scope: Locator, title: string): Promise<void> {
-  const radio = scope.getByRole('radio', { name: new RegExp(`^${title}`) });
+  const name = new RegExp(`^${title}`);
+  const radio = scope.getByRole('radio', { name });
   if (await radio.isChecked()) return;
-  await scope.locator('label', { has: radio }).click();
+  // `has` is matched inside each label, so it takes a locator relative to the label.
+  await scope.locator('label', { has: scope.page().getByRole('radio', { name }) }).click();
   await expect(radio).toBeChecked();
 }
 
@@ -161,4 +168,68 @@ export function lastBotMessage(page: Page) {
 
 export function lastNotice(page: Page) {
   return activeView(page).getByTestId('notice').last();
+}
+
+/**
+ * Saves a screenshot of the real app when KOZMO_SHOTS_DIR is set (for looking at each flow), and
+ * does nothing otherwise.
+ */
+export async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env['KOZMO_SHOTS_DIR'];
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  // Let fonts, transitions (at most 200 ms) and the next frame settle.
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: path.join(dir, `${name}.png`) });
+}
+
+/**
+ * Answers the core's system dialogs, which a test cannot click: the next folder or file pickers
+ * return `open`, the next save dialog returns `save`.
+ */
+export async function answerDialogs(
+  app: ElectronApplication,
+  answers: { open?: string[]; save?: string | null },
+): Promise<void> {
+  await app.evaluate(({ dialog }, a) => {
+    const target = dialog as unknown as Record<string, unknown>;
+    if (a.open)
+      target['showOpenDialog'] = () => Promise.resolve({ canceled: false, filePaths: a.open });
+    if (a.save !== undefined)
+      target['showSaveDialog'] = () =>
+        Promise.resolve(
+          a.save === null ? { canceled: true } : { canceled: false, filePath: a.save },
+        );
+  }, answers);
+}
+
+/**
+ * Gives the app a keychain on machines without one (Linux CI has no keyring), by standing in for
+ * Electron's safeStorage in the test's main process only. Secrets stay in the test's profile.
+ */
+export async function fakeKeychain(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ safeStorage }) => {
+    const target = safeStorage as unknown as Record<string, unknown>;
+    target['isAsyncEncryptionAvailable'] = () => Promise.resolve(true);
+    target['getSelectedStorageBackend'] = () => 'gnome_libsecret';
+    target['encryptStringAsync'] = (text: string) => Promise.resolve(Buffer.from(`kz:${text}`));
+    target['decryptStringAsync'] = (data: Buffer) =>
+      Promise.resolve({ result: data.toString().slice(3), shouldReEncrypt: false });
+  });
+}
+
+/** The text a terminal shows (xterm's rows). */
+export function terminalText(scope: Locator): Promise<string> {
+  return scope.locator('.xterm-rows').innerText();
+}
+
+/** Opens the computer panel on a tab. */
+export async function openComputer(
+  page: Page,
+  tab: 'Activity' | 'Terminal' | 'Files' | 'Shared',
+): Promise<Locator> {
+  const panel = page.getByRole('tablist', { name: 'Computer views' });
+  if (!(await panel.isVisible())) await page.getByTestId('toggle-computer').click();
+  await page.getByRole('tab', { name: tab }).click();
+  return page.locator('[role="tabpanel"][data-state="active"]');
 }

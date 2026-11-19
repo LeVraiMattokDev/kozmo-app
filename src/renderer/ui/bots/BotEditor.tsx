@@ -596,7 +596,7 @@ function LocalInstall({ provider }: { provider: ProviderInfo }) {
       </span>
       {local.installHint ? (
         <span className="mt-1.5 flex items-center gap-1.5">
-          <span className="min-w-0 flex-1 rounded-md bg-code px-2 py-1 font-mono text-xs break-all text-fg">
+          <span className="min-w-0 flex-1 rounded-md bg-code px-2 py-1 font-mono text-xs break-words text-fg">
             {installCommand(local.installHint)}
           </span>
           <CopyButton text={installCommand(local.installHint)} label="Copy the command" />

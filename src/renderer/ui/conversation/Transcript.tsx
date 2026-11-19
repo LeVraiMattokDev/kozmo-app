@@ -311,7 +311,8 @@ function TurnFooter({ conversationId, botId }: { conversationId: string; botId: 
 
   const usage = turn.usage;
   const parts: string[] = [];
-  if (turn.state === 'cancelled') parts.push('Stopped');
+  if (turn.state === 'cancelled')
+    parts.push(turn.error?.code === 'APP_CLOSING' ? 'Stopped when Kozmo closed' : 'Stopped');
   if (usage?.contextUsed != null && usage.contextSize != null)
     parts.push(`${formatCount(usage.contextUsed)} of ${formatCount(usage.contextSize)} context`);
   else if (usage?.contextUsed != null) parts.push(`${formatCount(usage.contextUsed)} context`);

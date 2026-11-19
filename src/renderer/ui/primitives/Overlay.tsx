@@ -44,7 +44,7 @@ export function Modal({
         <Dialog.Content
           onOpenAutoFocus={onOpenAutoFocus}
           className={cx(
-            'kz-pop fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-(--shadow-pop)',
+            'kz-pop fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-clip rounded-xl border border-line bg-raised shadow-(--shadow-pop)',
             width,
             className,
           )}
