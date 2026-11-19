@@ -39,8 +39,14 @@ fi
 # no AppArmor profile allows it), it needs its setuid-root helper instead. The test runs as
 # "nobody", because root can always create a user namespace.
 userns_for_users() {
-  command -v setpriv >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1 &&
+  command -v unshare >/dev/null 2>&1 || return 1
+  if command -v runuser >/dev/null 2>&1; then
+    runuser -u nobody -- unshare --user --map-root-user true >/dev/null 2>&1
+  elif command -v setpriv >/dev/null 2>&1; then
     setpriv --reuid=65534 --regid=65534 --clear-groups unshare --user --map-root-user true >/dev/null 2>&1
+  else
+    return 1
+  fi
 }
 if [ "$apparmor_profile_installed" = 1 ] || userns_for_users; then
   chmod 0755 "$APP_DIR/chrome-sandbox" || true
