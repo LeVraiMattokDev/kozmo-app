@@ -247,6 +247,27 @@ describe('credential delivery', () => {
     expect(local.execs).toEqual([]);
   });
 
+  it('takes a shared credential away from bots when disconnect could not reach the engine', async () => {
+    const { service, store } = setup();
+    store.saveConnection({
+      providerId: 'opencode',
+      state: 'connected',
+      method: 'subscription',
+      detail: null,
+      error: null,
+      checkedAt: 1,
+      verified: false,
+      verifiedAt: null,
+    });
+    // The engine does not answer, so the auth volume's file cannot be removed now.
+    await service.disconnect('opencode');
+    const computer = new RecordingComputer('container');
+    await service.prepareAgent(bot('opencode'), computer);
+    expect(computer.execs).toEqual([
+      'rm -f /root/.local/share/opencode/auth.json /opt/kozmo-auth/opencode/auth.json',
+    ]);
+  });
+
   it('copies Gemini’s credential file with its setting, and removes copies once disconnected', async () => {
     const { service, store, events } = setup();
     const platform = fakePlatform();

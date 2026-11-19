@@ -314,7 +314,10 @@ export class ConnectionService {
     manifest: ProviderManifest,
     delivery: Extract<CredentialDelivery, { kind: 'shared-file' | 'copied-file' }>,
   ): Promise<void> {
-    const connection = this.#deps.engine.current();
+    // Not only the engine Kozmo is using now: one it can reach (files left behind are also
+    // removed before any agent of this provider starts).
+    const connection =
+      this.#deps.engine.current() ?? (await this.#deps.engine.connect().catch(() => null));
     if (!connection) return;
     if (delivery.kind === 'shared-file') {
       const volume = this.#deps.names.auth(manifest.id);
@@ -446,7 +449,30 @@ export class ConnectionService {
     ) {
       await computer.exec({ command: 'rm', args: ['-f', `${HOME}/${subscription.delivery.file}`] });
     }
+    // Neither must a shared one that disconnect could not delete (the engine was away then).
+    // A sign-in that is writing it right now is left alone.
+    if (
+      container &&
+      subscription?.delivery.kind === 'shared-file' &&
+      connection.method === null &&
+      !this.#signingIn(manifest.id)
+    ) {
+      await computer.exec({
+        command: 'rm',
+        args: [
+          '-f',
+          `${HOME}/${subscription.delivery.file}`,
+          `${authDir(manifest.id)}/${path.posix.basename(subscription.delivery.file)}`,
+        ],
+      });
+    }
     return { variables, env, authenticateWithApiKey };
+  }
+
+  #signingIn(providerId: string): boolean {
+    for (const live of this.#signIns.values())
+      if (live.session.providerId === providerId && !live.flow.finished) return true;
+    return false;
   }
 
   async #linkSharedFile(
