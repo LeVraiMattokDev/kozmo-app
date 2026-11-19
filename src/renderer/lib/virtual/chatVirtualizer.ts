@@ -77,7 +77,10 @@ class Controller<R extends VirtualRow> {
   contentHeight = 0;
   scrollTop = 0;
   pinned = true;
-  overscan = 800;
+  /** Small at first, so a conversation shows within a frame; widened once it is on screen. */
+  overscan = 240;
+  fullOverscan = 900;
+  warming = true;
   scroller: HTMLDivElement | null = null;
   content: HTMLDivElement | null = null;
   /** A scrollTop to apply after the next commit (keeps the reading position on prepend). */
@@ -101,7 +104,7 @@ class Controller<R extends VirtualRow> {
       options.onPinnedChange?.(pinned);
       render();
     };
-    if (options.overscan !== undefined) this.overscan = options.overscan;
+    if (options.overscan !== undefined) this.fullOverscan = options.overscan;
     this.onRender = render;
     this.setRows(options.rows);
   }
@@ -208,6 +211,13 @@ class Controller<R extends VirtualRow> {
 
   /** Applies scroll changes decided during render, once the DOM matches. */
   afterCommit(): void {
+    if (this.warming) {
+      this.warming = false;
+      setTimeout(() => {
+        this.overscan = this.fullOverscan;
+        if (this.computeRange(true)) this.onRender();
+      }, 80);
+    }
     if (this.pendingScrollTop !== null && this.scroller) {
       this.scroller.scrollTop = this.pendingScrollTop;
       this.pendingScrollTop = null;

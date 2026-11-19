@@ -193,7 +193,7 @@ function ConversationStack({ botId }: { botId: string }) {
         );
       })}
       {selected === null ? (
-        <div className="absolute inset-0 flex flex-col">
+        <div className="absolute inset-0 flex flex-col" data-conversation="new" data-active="true">
           {waitingForList ? <div className="flex-1" /> : <NewConversationView botId={botId} />}
         </div>
       ) : null}

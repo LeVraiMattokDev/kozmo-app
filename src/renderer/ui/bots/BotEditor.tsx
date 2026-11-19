@@ -74,12 +74,15 @@ function providerOptions(
   });
 }
 
+/** Select items cannot use an empty value; this stands for "the provider's default". */
+const DEFAULT_MODEL = 'default-model';
+
 function modelOptions(provider: ProviderInfo | undefined): SelectOption[] {
   if (!provider || provider.models.length === 0) return [];
   const fallback = provider.models.find((m) => m.id === provider.defaultModel);
   return [
     {
-      value: '',
+      value: DEFAULT_MODEL,
       label: fallback ? `Default (${fallback.label})` : 'Default',
       description: 'Whatever the agent uses by default.',
     },
@@ -465,8 +468,8 @@ function AgentFields({
                 <Select
                   {...props}
                   aria-label="Model"
-                  value={model}
-                  onValueChange={onModel}
+                  value={model || DEFAULT_MODEL}
+                  onValueChange={(value) => onModel(value === DEFAULT_MODEL ? '' : value)}
                   options={models}
                 />
               )}

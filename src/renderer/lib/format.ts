@@ -105,3 +105,9 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 export function possessive(name: string): string {
   return /s$/i.test(name) ? `${name}’` : `${name}’s`;
 }
+
+/** Scrolls an element into view where the platform can (test environments cannot). */
+export function revealElement(element: Element | null | undefined): void {
+  const target = element as (Partial<Pick<Element, 'scrollIntoView'>> & object) | null | undefined;
+  target?.scrollIntoView?.({ block: 'nearest' });
+}

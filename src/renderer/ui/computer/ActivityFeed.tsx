@@ -6,7 +6,7 @@ import { useKozmo, type KozmoState } from '../../store/store';
 import { useActions } from '../actions';
 import { toolIcons } from '../conversation/ToolCalls';
 import { useNow } from '../hooks';
-import { Spinner } from '../primitives/Button';
+import { Button, Spinner } from '../primitives/Button';
 import { Segmented } from '../primitives/Form';
 import { EmptyState } from '../primitives/States';
 
@@ -38,7 +38,10 @@ function feedKey(s: KozmoState, botId: string): string {
     for (const id of toolIds(transcript.itemIds, transcript.items)) {
       const item = transcript.items[id];
       if (item)
-        entries.push([item.createdAt * 10_000 + (item.seq % 10_000), `${conversationId} ${id}`]);
+        entries.push([
+          item.createdAt * 10_000 + (item.seq % 10_000),
+          `${conversationId} ${id} ${item.type === 'tool-call' ? item.kind : 'other'}`,
+        ]);
     }
   }
   entries.sort((a, b) => b[0] - a[0]);
@@ -52,10 +55,20 @@ function feedKey(s: KozmoState, botId: string): string {
 export function ActivityFeed({ botId }: { botId: string }) {
   const key = useKozmo((s) => feedKey(s, botId));
   const [filter, setFilter] = useState<Filter>('all');
-  const entries = useMemo(
-    () => (key ? key.split('\n').map((line) => line.split(' ') as [string, string]) : []),
-    [key],
-  );
+  // The newest entries first; more on request, so opening the panel stays instant.
+  const [shown, setShown] = useState(40);
+  const entries = useMemo(() => {
+    const all = key
+      ? key.split('\n').map((line) => line.split(' ') as [string, string, ToolKind])
+      : [];
+    return all.filter(([, , kind]) =>
+      filter === 'all'
+        ? true
+        : filter === 'commands'
+          ? kind === 'execute'
+          : fileKinds.includes(kind),
+    );
+  }, [key, filter]);
   const botName = useKozmo((s) => s.bots[botId]?.name ?? 'The bot');
   const now = useNow(30_000);
 
@@ -81,15 +94,16 @@ export function ActivityFeed({ botId }: { botId: string }) {
         </EmptyState>
       ) : (
         <ol aria-label="Activity" className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {entries.map(([conversationId, itemId]) => (
-            <FeedRow
-              key={itemId}
-              conversationId={conversationId}
-              itemId={itemId}
-              filter={filter}
-              now={now}
-            />
+          {entries.slice(0, shown).map(([conversationId, itemId]) => (
+            <FeedRow key={itemId} conversationId={conversationId} itemId={itemId} now={now} />
           ))}
+          {entries.length > shown ? (
+            <li className="flex justify-center pt-2">
+              <Button size="sm" variant="ghost" onClick={() => setShown(shown + 80)}>
+                Show earlier activity
+              </Button>
+            </li>
+          ) : null}
         </ol>
       )}
     </div>
@@ -113,27 +127,23 @@ function LiveBadge({ botId }: { botId: string }) {
 const FeedRow = memo(function FeedRow({
   conversationId,
   itemId,
-  filter,
   now,
 }: {
   conversationId: string;
   itemId: string;
-  filter: Filter;
   now: number;
 }) {
   const item = useKozmo((s) => s.transcripts[conversationId]?.items[itemId]);
   const conversationTitle = useKozmo((s) => s.conversations[conversationId]?.title ?? '');
   const actions = useActions();
   if (item?.type !== 'tool-call') return null;
-  if (filter === 'commands' && item.kind !== 'execute') return null;
-  if (filter === 'files' && !fileKinds.includes(item.kind)) return null;
   const Icon = toolIcons[item.kind];
   const target =
     item.kind === 'execute'
       ? item.input
       : (item.diffs[0]?.path ?? item.locations[0]?.path ?? item.input ?? null);
   return (
-    <li>
+    <li className="[contain-intrinsic-size:auto_64px] [content-visibility:auto]">
       <button
         type="button"
         onClick={() => actions.selectConversation(conversationId)}

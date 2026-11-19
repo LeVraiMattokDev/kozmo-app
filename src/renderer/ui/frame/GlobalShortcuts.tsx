@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { matchesCombo, shortcuts, type ShortcutId } from '../../lib/shortcuts';
 import { useKozmoStore } from '../../store/store';
 import { useUi } from '../../store/ui';
@@ -86,7 +87,7 @@ export function GlobalShortcuts() {
       const mod = /Mac/.test(navigator.userAgent) ? event.metaKey : event.ctrlKey;
       if (mod && !event.shiftKey && !event.altKey && /^Digit[1-9]$/.test(event.code)) {
         event.preventDefault();
-        actions.selectBotAt(Number(event.code.slice(5)) - 1);
+        flushSync(() => actions.selectBotAt(Number(event.code.slice(5)) - 1));
         return;
       }
       for (const shortcut of shortcuts) {
@@ -97,7 +98,12 @@ export function GlobalShortcuts() {
           '[role="dialog"][data-state="open"], [role="alertdialog"]',
         );
         if (modalOpen && shortcut.id !== 'palette') return;
-        if (run(shortcut.id, actions)) event.preventDefault();
+        // Render the result within this input event, so it is on screen at the next frame.
+        const result = { handled: false };
+        flushSync(() => {
+          result.handled = run(shortcut.id, actions);
+        });
+        if (result.handled) event.preventDefault();
         return;
       }
     };

@@ -229,6 +229,9 @@ export function applyItemChanges(
   return { ...transcript, itemIds, items };
 }
 
+/** Called when a transcript has loaded, so the interface can prepare it in idle time. */
+export const transcriptLoadedListeners = new Set<(transcript: Transcript) => void>();
+
 const idle = (callback: () => void): void => {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(callback, { timeout: 500 });
   else setTimeout(callback, 16);
@@ -307,6 +310,9 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
               },
             },
           }));
+          const loadedTranscript = get().transcripts[conversationId];
+          if (loadedTranscript)
+            for (const listener of transcriptLoadedListeners) listener(loadedTranscript);
           const turns = await turnsRequest;
           const loaded = turns.at(-1);
           if (loaded) {

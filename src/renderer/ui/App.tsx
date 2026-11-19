@@ -1,5 +1,5 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { KozmoApi } from '../../shared/api';
 import { isString, readPref, writePref } from '../lib/persist';
 import {
@@ -7,9 +7,12 @@ import {
   StoreContext,
   useApi,
   useKozmo,
+  transcriptLoadedListeners,
   useKozmoStore,
   type KozmoStore,
+  type Transcript,
 } from '../store/store';
+import { parseMarkdown } from '../lib/markdown/parse';
 import { PANEL, RAIL, useUi } from '../store/ui';
 import { ActionsContext, createActions } from './actions';
 import { Workspace } from './conversation/Workspace';
@@ -32,7 +35,7 @@ const FirstRun = lazy(() => import('./firstrun/FirstRun'));
 
 export function App({ api, store }: { api: KozmoApi; store: KozmoStore }) {
   const actions = useMemo(() => createActions(api, store), [api, store]);
-  useEffect(() => () => store.getState().dispose(), [store]);
+  // The store lives as long as the page; whoever creates it disposes of it (tests do).
   return (
     <ApiContext.Provider value={api}>
       <StoreContext.Provider value={store}>
@@ -136,6 +139,25 @@ function Frame() {
     if (selectedBotId) writePref('selectedBot', selectedBotId);
   }, [selectedBotId]);
 
+  // Parse the last messages of each loaded transcript in idle time, so opening it only renders.
+  useEffect(() => {
+    const prepare = (transcript: Transcript): void => {
+      const ids = transcript.itemIds.slice(-24);
+      const run = (): void => {
+        for (const id of ids) {
+          const item = transcript.items[id];
+          if (item?.type === 'bot-message') parseMarkdown(item.id, item.text);
+        }
+      };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1000 });
+      else setTimeout(run, 50);
+    };
+    transcriptLoadedListeners.add(prepare);
+    return () => {
+      transcriptLoadedListeners.delete(prepare);
+    };
+  }, []);
+
   // Errors recorded by store actions become toasts.
   const errorSerial = useKozmo((s) => s.errorSerial);
   useEffect(() => {
@@ -151,19 +173,16 @@ function Frame() {
   if (panelOpen && !panelMounted) setPanelMounted(true);
   const panelVisible = panelOpen && view === 'chat' && selectedBotId !== null;
 
-  const frameStyle = {
-    ['--rail-w' as string]: `${collapsed ? RAIL.collapsed : railWidth}px`,
-    ['--panel-w' as string]: `${panelWidth}px`,
-  } as CSSProperties;
+  const railPx = collapsed ? RAIL.collapsed : railWidth;
 
   return (
-    <div data-frame className="flex h-full overflow-hidden bg-bg text-fg" style={frameStyle}>
+    <div
+      data-frame
+      data-first-run={showFirstRun && !firstRunDismissed}
+      className="flex h-full overflow-hidden bg-bg text-fg"
+    >
       <GlobalShortcuts />
-      <aside
-        className="relative h-full shrink-0"
-        style={{ width: 'var(--rail-w)' }}
-        aria-label="Sidebar"
-      >
+      <aside className="relative h-full shrink-0" style={{ width: railPx }} aria-label="Sidebar">
         <Rail collapsed={collapsed} macInset={macInset} />
         {collapsed ? null : (
           <Resizer
@@ -172,14 +191,13 @@ function Frame() {
             value={railWidth}
             min={RAIL.min}
             max={RAIL.max}
-            cssVar="--rail-w"
             onCommit={(width) => useUi.getState().setRailWidth(width)}
             onToggle={() => useUi.getState().setRailCollapsed(true)}
           />
         )}
       </aside>
 
-      <main className="relative flex min-w-0 flex-1 flex-col" id="main">
+      <main className="relative flex min-w-0 flex-1 flex-col [contain:layout_paint]" id="main">
         {view === 'connections' ? (
           <Suspense fallback={<PageFallback />}>
             <ConnectionsPage />
@@ -202,10 +220,10 @@ function Frame() {
           className={
             overlayPanel
               ? 'anim-panel-in absolute top-0 right-0 bottom-0 z-30 border-l border-line bg-rail shadow-(--shadow-pop)'
-              : 'anim-panel-in relative h-full shrink-0 border-l border-line bg-rail'
+              : 'anim-panel-in relative h-full shrink-0 border-l border-line bg-rail [contain:layout_paint]'
           }
           style={{
-            width: overlayPanel ? 'min(var(--panel-w), calc(100vw - 72px))' : 'var(--panel-w)',
+            width: overlayPanel ? `min(${panelWidth}px, calc(100vw - 72px))` : panelWidth,
           }}
         >
           <Resizer
@@ -214,7 +232,6 @@ function Frame() {
             value={panelWidth}
             min={PANEL.min}
             max={PANEL.max}
-            cssVar="--panel-w"
             onCommit={(width) => useUi.getState().setPanelWidth(width)}
             onToggle={() => useUi.getState().setPanelOpen(false)}
           />

@@ -15,7 +15,10 @@ async function createApi(): Promise<KozmoApi | null> {
   // for example `?seed=empty&engine=missing` for the first run.
   if (import.meta.env.MODE === 'mock') {
     const { createMockApi, mockOptionsFromSearch } = await import('./dev/mockApi');
-    return createMockApi({ ...mockOptionsFromSearch(location.search), onListenerError }).api;
+    const mock = createMockApi({ ...mockOptionsFromSearch(location.search), onListenerError });
+    // For poking at the simulated core from the browser console.
+    (window as unknown as { kozmoMock: unknown }).kozmoMock = mock.backend;
+    return mock.api;
   }
   return null;
 }

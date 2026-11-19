@@ -299,9 +299,6 @@
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
-:root[data-resizing='true'] * {
-  user-select: none !important;
-}
 
 /* ------------------------------------------------------------------------------------------- */
 /* Base                                                                                         */
@@ -495,6 +492,14 @@
 }
 
 @layer components {
+  /* The command palette is a native <dialog>. */
+  .kz-palette::backdrop {
+    background: var(--scrim);
+  }
+  .kz-palette[open] {
+    animation: kz-pop-in var(--dur) var(--ease) both;
+  }
+
   /* Radix overlays */
   .kz-overlay[data-state='open'] {
     animation: kz-fade-in var(--dur) var(--ease) both;

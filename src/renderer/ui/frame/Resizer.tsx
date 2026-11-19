@@ -2,8 +2,9 @@ import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { cx } from '../../lib/format';
 
 /**
- * A drag handle between two columns. While dragging it only writes a CSS variable on the
- * frame (no React render per pointer move); the final width is stored when the drag ends.
+ * A drag handle between two columns. While dragging it only sets the width of its own column
+ * (no React render, and no style change that other elements inherit); the final width is stored
+ * when the drag ends.
  * Arrow keys resize too, so it works from the keyboard.
  */
 export function Resizer({
@@ -12,7 +13,6 @@ export function Resizer({
   value,
   min,
   max,
-  cssVar,
   onCommit,
   onToggle,
   className,
@@ -23,37 +23,45 @@ export function Resizer({
   value: number;
   min: number;
   max: number;
-  cssVar: string;
   onCommit: (value: number) => void;
   onToggle?: () => void;
   className?: string;
 }) {
-  const drag = useRef<{ startX: number; start: number; current: number } | null>(null);
-
-  const frame = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-frame]');
+  const drag = useRef<{
+    startX: number;
+    start: number;
+    current: number;
+    column: HTMLElement | null;
+    original: string;
+  } | null>(null);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { startX: event.clientX, start: value, current: value };
-    document.documentElement.style.cursor = 'col-resize';
-    document.documentElement.dataset['resizing'] = 'true';
+    const column = event.currentTarget.parentElement;
+    drag.current = {
+      startX: event.clientX,
+      start: value,
+      current: value,
+      column,
+      original: column?.style.width ?? '',
+    };
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     const state = drag.current;
     if (!state) return;
     const delta = (event.clientX - state.startX) * (side === 'right' ? 1 : -1);
     state.current = Math.round(Math.min(max, Math.max(min, state.start + delta)));
-    frame()?.style.setProperty(cssVar, `${state.current}px`);
+    if (state.column) state.column.style.width = `${state.current}px`;
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>): void => {
     const state = drag.current;
     if (!state) return;
     drag.current = null;
     event.currentTarget.releasePointerCapture(event.pointerId);
-    document.documentElement.style.cursor = '';
-    delete document.documentElement.dataset['resizing'];
+    // Hand the width back to React, which sets the stored value.
+    if (state.column) state.column.style.width = state.original;
     onCommit(state.current);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {

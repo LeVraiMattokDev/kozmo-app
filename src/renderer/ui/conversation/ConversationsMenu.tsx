@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { asUserError } from '../../lib/errors';
-import { cx, formatRelative } from '../../lib/format';
+import { cx, formatRelative, revealElement } from '../../lib/format';
 import { EMPTY_IDS, useApi, useKozmo, useKozmoStore } from '../../store/store';
 import { useUi } from '../../store/ui';
 import { useActions } from '../actions';
@@ -132,9 +132,7 @@ function ConversationList({ botId, onDone }: { botId: string; onDone: () => void
   };
 
   useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView?.({ block: 'nearest' });
+    revealElement(listRef.current?.querySelector(`[data-index="${active}"]`));
   }, [active]);
 
   return (

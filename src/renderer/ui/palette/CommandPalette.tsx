@@ -1,4 +1,3 @@
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   FolderOpen,
   Keyboard,
@@ -18,10 +17,18 @@ import {
   UserRoundPen,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import type { Theme } from '../../../shared/model';
 import { isTurnFinished } from '../../../shared/model';
-import { cx, formatRelative } from '../../lib/format';
+import { cx, formatRelative, revealElement } from '../../lib/format';
 import { useApi, useKozmo, useKozmoStore, type KozmoState } from '../../store/store';
 import { useUi } from '../../store/ui';
 import { useActions, type Actions } from '../actions';
@@ -248,19 +255,40 @@ function buildCommands(
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
+  const ref = useRef<HTMLDialogElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  // A native modal dialog: the browser makes the rest of the page inert and keeps focus inside,
+  // without walking the page, so it opens within a frame.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    } else if (!open && dialog.open) {
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+      returnFocus.current?.focus();
+    }
+  }, [open]);
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="kz-overlay fixed inset-0 z-50 bg-(--scrim)" />
-        <Dialog.Content
-          aria-describedby={undefined}
-          className="kz-pop fixed top-[12vh] left-1/2 z-50 flex max-h-[min(520px,76vh)] w-[calc(100vw-32px)] max-w-[600px] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-(--shadow-pop)"
-        >
-          <Dialog.Title className="sr-only">Search and run anything</Dialog.Title>
-          {open ? <PaletteBody onDone={() => setOpen(false)} /> : null}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <dialog
+      ref={ref}
+      aria-label="Search and run anything"
+      data-state={open ? 'open' : 'closed'}
+      onCancel={(event) => {
+        event.preventDefault();
+        setOpen(false);
+      }}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) setOpen(false);
+      }}
+      className="kz-palette mx-auto mt-[12vh] max-h-[min(520px,76vh)] w-[calc(100vw-32px)] max-w-[600px] flex-col overflow-hidden rounded-xl border border-line bg-raised p-0 text-fg shadow-(--shadow-pop) open:flex"
+    >
+      {open ? <PaletteBody onDone={() => setOpen(false)} /> : null}
+    </dialog>
   );
 }
 
@@ -311,9 +339,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   }, [commands, query, selectedConversation]);
 
   useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView?.({ block: 'nearest' });
+    revealElement(listRef.current?.querySelector(`[data-index="${active}"]`));
   }, [active]);
 
   const run = (command: Command | undefined): void => {
