@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Kozmo</title>
+  <!-- The Kozmo app icon: the small-size cut of the comet mark on electric blue. Copied from the
+       brand kit (kozmo-app-icon.svg). Every icon in build/ is generated from this file by
+       scripts/make-icons.mjs; edit this file, then run `npm run icons`. -->
+  <rect width="256" height="256" rx="57.6" fill="#1838bd"/>
+  <g transform="translate(12.3 12.65) scale(0.924)">
+    <path fill="#f3f4ee" fill-rule="evenodd" d="M28 30 C80 35 134 42 181 69 C215 89 234 117 230 151 C225 192 191 220 150 220 C106 220 75 190 75 152 C75 142 78 132 81 125 L28 84 Q20 78 32 75 L65 70 L23 38 Q15 28 28 30 Z M127 128 A14 14 0 0 1 155 128 V150 A14 14 0 0 1 127 150 Z M169 128 A14 14 0 0 1 197 128 V150 A14 14 0 0 1 169 150 Z"/>
+  </g>
+</svg>

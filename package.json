@@ -24,7 +24,8 @@
     "test:e2e:containers": "playwright test --config playwright.containers.config.ts",
     "test:containers": "vitest run --config vitest.containers.config.ts",
     "test:perf": "playwright test --config playwright.perf.config.ts",
-    "package": "electron-vite build && electron-builder --publish never"
+    "package": "electron-vite build && electron-builder --publish never",
+    "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.8.0",
@@ -43,6 +44,7 @@
     "@radix-ui/react-switch": "1.4.1",
     "@radix-ui/react-tabs": "1.2.1",
     "@radix-ui/react-tooltip": "1.4.1",
+    "@resvg/resvg-wasm": "2.6.2",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/react": "16.3.3",
     "@types/node": "24.19.2",
