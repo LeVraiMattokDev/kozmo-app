@@ -54,6 +54,8 @@ export function EngineCard({
   const platform = useKozmo((s) => s.appInfo?.platform);
   const actions = useActions();
   const checking = engine === null || engine.state === 'checking';
+  // This build of Kozmo cannot run container computers at all: nothing to install.
+  const notYet = engine?.error?.code === 'NOT_AVAILABLE_YET';
   const steps = installSteps(platform);
   return (
     <div
@@ -80,7 +82,9 @@ export function EngineCard({
               : engine.state === 'found'
                 ? `${engine.name ?? 'Container engine'}${engine.version ? ` ${engine.version}` : ''} is ready`
                 : engine.state === 'missing'
-                  ? 'No container engine found'
+                  ? notYet
+                    ? 'Isolated computers are not available yet'
+                    : 'No container engine found'
                   : 'The container engine is not answering'}
           </div>
           <p className="mt-0.5 text-sm text-fg-2">
@@ -108,7 +112,7 @@ export function EngineCard({
           Check again
         </Button>
       </div>
-      {engine && (engine.state === 'missing' || engine.state === 'error') ? (
+      {engine && !notYet && (engine.state === 'missing' || engine.state === 'error') ? (
         <div className="flex flex-col gap-2 border-t border-line px-4 py-3 text-sm text-fg-2">
           <p>{engine.installHint ?? steps[0]?.text}</p>
           <div className="flex flex-wrap gap-2">
