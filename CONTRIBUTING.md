@@ -4,6 +4,7 @@
 
 ## Rules
 
+- **The interface shows computer paths only.** A host path of a local computer appears only where the person looks at where that computer's folder lives.
 - **English everywhere**: code, comments, interface text, documentation and commit messages.
 - **Clean room.** Do not copy code from earlier Kozmo or MonoCode sources.
 - **Strict types.** TypeScript strict with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. No `any`, no non-null assertions, no swallowed errors.
@@ -20,10 +21,11 @@
 ```sh
 npm run lint && npm run typecheck && npm run format:check && npm test && npm run build
 xvfb-run -a npm run test:e2e   # or just `npm run test:e2e` with a display
+xvfb-run -a npm run test:e2e:containers            # the real app on Docker (opt-in)
 npm run test:containers                            # Docker (default)
 KOZMO_TEST_ENGINE=podman npm run test:containers   # rootless Podman (starts its API service)
 ```
 
-The container tests download about 1.5 GB into a `kozmo-test-tools` volume the first time; `KOZMO_TEST_KEEP_TOOLS=1` keeps it between runs, and `KOZMO_TEST_REAL_OPENCODE=1` adds a real conversation with OpenCode's free model. Every engine object they create is named `kozmo-test-…` and removed at the end.
+The container tests download about 1.5 GB into a `kozmo-test-tools` volume the first time; `KOZMO_TEST_KEEP_TOOLS=1` keeps it between runs, and `KOZMO_TEST_REAL_OPENCODE=1` adds a real conversation with OpenCode's free model (in both container suites). Every engine object they create is named `kozmo-test-…` (`kozmo-test-e2e-…` for the end-to-end suite) and removed at the end. `KOZMO_SHOTS_DIR=<folder>` makes the end-to-end suites save a screenshot of each flow.
 
 CI runs the same on Ubuntu, Windows, macOS and Arch Linux, and builds unsigned installers.
