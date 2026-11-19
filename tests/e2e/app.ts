@@ -2,10 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Database } from '../../src/main/storage/database';
+import { Store } from '../../src/main/storage/store';
 import {
   _electron as electron,
   expect,
   type ElectronApplication,
+  type Locator,
   type Page,
 } from '@playwright/test';
 
@@ -19,6 +22,12 @@ export const fakeAgentPath = path.join(root, 'tests', 'fake-agent', 'agent.mjs')
 export interface LaunchOptions {
   dataDir: string;
   env?: Record<string, string>;
+  /**
+   * `none` (the default) points the app at a socket where nothing answers, so the suite behaves
+   * the same with or without a container engine on the machine; `host` lets it find the
+   * machine's engine, as a person's app would.
+   */
+  engine?: 'none' | 'host';
   /**
    * Run a packaged build instead of `out/` (path to its executable). Defaults to
    * KOZMO_E2E_EXECUTABLE, so the whole suite can run against an installer's output.
@@ -49,7 +58,25 @@ function chromiumArgs(): string[] {
   return args;
 }
 
+/** Saves an engine address where nothing answers, as a person could in Settings. */
+export function pointAtDeadEngine(dataDir: string): void {
+  const db = Database.open(path.join(dataDir, 'kozmo.db'));
+  try {
+    const store = new Store(db);
+    store.saveSettings({
+      ...store.getSettings(),
+      engineEndpoint:
+        process.platform === 'win32'
+          ? 'npipe:////./pipe/kozmo-test-no-engine'
+          : `unix://${path.join(dataDir, 'no-engine.sock')}`,
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export async function launch(options: LaunchOptions): Promise<RunningApp> {
+  if ((options.engine ?? 'none') === 'none') pointAtDeadEngine(options.dataDir);
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== 'ELECTRON_RUN_AS_NODE') env[key] = value;
@@ -88,10 +115,19 @@ export function activeView(page: Page) {
   return page.locator('[data-conversation][data-active="true"]');
 }
 
+/** Chooses an option of a choice list by clicking its row, as a person does. */
+export async function choose(scope: Locator, title: string): Promise<void> {
+  const radio = scope.getByRole('radio', { name: new RegExp(`^${title}`) });
+  if (await radio.isChecked()) return;
+  await scope.locator('label', { has: radio }).click();
+  await expect(radio).toBeChecked();
+}
+
 export async function createBot(
   page: Page,
   name: string,
   autonomy: 'ask' | 'auto-edit' | 'full' = 'ask',
+  options: { kind?: 'local' | 'container'; agent?: RegExp } = {},
 ): Promise<void> {
   await page
     .getByRole('navigation', { name: 'Team' })
@@ -99,9 +135,10 @@ export async function createBot(
     .click();
   const dialog = page.getByRole('dialog', { name: 'New bot' });
   await dialog.getByLabel('Name').fill(name);
+  await choose(dialog, options.kind === 'container' ? 'Its own computer' : 'This machine');
   await dialog.getByRole('combobox', { name: 'Agent' }).click();
-  await page.getByRole('option', { name: /Fake agent/ }).click();
-  await dialog.getByRole('radio', { name: new RegExp(`^${autonomyLabels[autonomy]}`) }).check();
+  await page.getByRole('option', { name: options.agent ?? /Fake agent/ }).click();
+  await choose(dialog, autonomyLabels[autonomy]);
   await dialog.getByRole('button', { name: 'Create bot' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('bot-title')).toHaveText(name);
