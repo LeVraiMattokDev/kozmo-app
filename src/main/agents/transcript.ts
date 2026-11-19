@@ -26,6 +26,12 @@ export const MAX_TOOL_FIELD_CHARS = 64 * 1024;
 export const MAX_MESSAGE_CHARS = 1_000_000;
 const CUT_MARK = '\n\n…';
 
+/** Most plan entries, diffs and locations kept for one item, and the longest plan entry. */
+export const MAX_LIST_ENTRIES = 200;
+export const MAX_PLAN_ENTRY_CHARS = 2000;
+/** All diffs of one tool call together. */
+const MAX_DIFF_CHARS_TOTAL = 256 * 1024;
+
 /** Longest title Kozmo keeps (the schema's limit for tool calls and approvals). */
 export const MAX_TITLE_CHARS = 2000;
 
@@ -294,7 +300,9 @@ export class Transcript {
     if (update.locations) {
       item = {
         ...item,
-        locations: update.locations.map((l) => ({ path: l.path, line: l.line ?? null })),
+        locations: update.locations
+          .slice(0, MAX_LIST_ENTRIES)
+          .map((l) => ({ path: l.path.slice(0, 4096), line: l.line ?? null })),
       };
       if (item.input === null && update.locations[0])
         item = { ...item, input: update.locations[0].path };
@@ -302,22 +310,29 @@ export class Transcript {
     if (update.content) {
       const texts: string[] = [];
       const diffs: Diff[] = [];
+      let diffChars = 0;
       let truncated = item.truncated;
       for (const content of update.content) {
         if (content.type === 'content') {
           texts.push(contentBlockToText(content.content));
         } else if (content.type === 'diff') {
+          // Many diffs are kept up to a total size; the rest are counted as truncated.
+          if (diffs.length >= MAX_LIST_ENTRIES || diffChars >= MAX_DIFF_CHARS_TOTAL) {
+            truncated = true;
+            continue;
+          }
           const oldText =
             content.oldText === undefined || content.oldText === null
               ? null
               : clipHead(content.oldText);
           const newText = clipHead(content.newText);
           diffs.push({
-            path: content.path,
+            path: content.path.slice(0, 4096),
             oldText: oldText?.text ?? null,
             newText: newText.text,
             truncated: (oldText?.clipped ?? false) || newText.clipped,
           });
+          diffChars += (oldText?.text.length ?? 0) + newText.text.length;
         } else {
           let ids = this.#terminals.get(content.terminalId);
           if (!ids) {
@@ -384,8 +399,8 @@ export class Transcript {
         this.#upsertTool(update, !this.#tools.has(update.toolCallId));
         return {};
       case 'plan': {
-        const entries: PlanEntry[] = update.entries.map((e) => ({
-          content: e.content,
+        const entries: PlanEntry[] = update.entries.slice(0, MAX_LIST_ENTRIES).map((e) => ({
+          content: e.content.slice(0, MAX_PLAN_ENTRY_CHARS),
           priority: e.priority,
           status: e.status === 'in_progress' ? 'in-progress' : e.status,
         }));

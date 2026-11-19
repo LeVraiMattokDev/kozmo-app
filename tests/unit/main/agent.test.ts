@@ -494,6 +494,11 @@ describe('ACP client against the fake agent', () => {
     });
     const tool = items.find((i): i is ToolCallItem => i.type === 'tool-call');
     expect(must(tool).title.length).toBeLessThanOrEqual(2000);
+    const plan = items.find((i) => i.type === 'plan');
+    expect(plan?.type === 'plan' && plan.entries.length).toBeLessThanOrEqual(200);
+    expect(JSON.stringify(plan).length).toBeLessThan(1_000_000);
+    const edits = items.find((i): i is ToolCallItem => i.type === 'tool-call' && i.kind === 'edit');
+    expect(JSON.stringify(edits).length).toBeLessThan(1_000_000);
     // A blank title from the agent does not replace the conversation's.
     expect((await t.call('conversations.get', { conversationId })).title).toBe('oversize');
   });

@@ -570,6 +570,26 @@ async function runPrompt(session, prompt) {
         cost: { amount: 1, currency: 'C'.repeat(50) },
       });
       update(session, { sessionUpdate: 'session_info_update', title: ' \n ' });
+      update(session, {
+        sessionUpdate: 'plan',
+        entries: Array.from({ length: 2000 }, () => ({
+          content: 'P'.repeat(10_000),
+          priority: 'low',
+          status: 'pending',
+        })),
+      });
+      toolCall(session, 'oversize-diffs', {
+        title: 'Edit everything',
+        kind: 'edit',
+        status: 'completed',
+        locations: Array.from({ length: 2000 }, (_, i) => ({ path: `/f${i}` })),
+        content: Array.from({ length: 2000 }, (_, i) => ({
+          type: 'diff',
+          path: `/f${i}`,
+          oldText: 'a',
+          newText: 'b'.repeat(1000),
+        })),
+      });
       const title = 'T'.repeat(5000);
       toolCall(session, 'oversize-1', { title, kind: 'execute', status: 'pending' });
       const response = await request('session/request_permission', {
