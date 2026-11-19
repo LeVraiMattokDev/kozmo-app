@@ -363,28 +363,11 @@
     outline: none;
   }
 
-  /* Scrollbars: thin and quiet. (Setting scrollbar-width would make Chromium ignore these.) */
-  ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: color-mix(in oklab, var(--fg) 14%, transparent);
-    border-radius: 10px;
-    border: 3px solid transparent;
-    background-clip: content-box;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background-color: color-mix(in oklab, var(--fg) 28%, transparent);
-  }
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-button {
-    display: none;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
+  /* Scrollbars: the standard thin ones, in quiet colours. Custom ::-webkit-scrollbar parts look
+     a little finer on Linux but are painted on the main thread and cost frames while resizing. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--fg) 18%, transparent) transparent;
   }
 
   .tnum {

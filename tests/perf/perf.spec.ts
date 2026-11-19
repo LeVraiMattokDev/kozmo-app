@@ -260,8 +260,15 @@ test('performance budgets with 2,000-item conversations', async () => {
 
     // First visit of a bot with a 2,000-item conversation. Kozmo fetches what a switch needs in
     // idle time after start, so this is as fast as a later visit would be from the core.
+    // Whether Kozmo had already prepared that conversation, hidden, in idle time.
+    const prepared = (await page.locator('[data-conversation="long-b"]').count()) > 0;
     const coldBot = await timeToFrame(page, `${clickBot('Second')} ${showing('long-b', 100)}`);
-    add('Switching bot, first visit (2,000 items)', '50 ms', `${round(coldBot)} ms`, coldBot <= 50);
+    add(
+      'Switching bot, first visit (2,000 items)',
+      '50 ms',
+      `${round(coldBot)} ms (prepared in idle time: ${prepared ? 'yes' : 'no'})`,
+      coldBot <= 50,
+    );
 
     // Warm switches back and forth: both conversations stay mounted, hidden.
     const warmBots: number[] = [];

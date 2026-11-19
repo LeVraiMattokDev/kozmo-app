@@ -106,7 +106,7 @@ export function Transcript({
         data-testid="transcript"
         data-items={itemIds.length}
         data-loading={loading}
-        className="bot-tint absolute inset-0 overflow-y-auto [will-change:scroll-position] focus-visible:outline-offset-[-2px]"
+        className={`bot-tint absolute inset-0 overflow-y-auto focus-visible:outline-offset-[-2px] ${active ? '[will-change:scroll-position]' : ''}`}
       >
         <div ref={contentRef} className="mx-auto w-full max-w-reading px-6 pt-6">
           {loading && itemIds.length === 0 ? (

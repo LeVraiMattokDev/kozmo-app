@@ -6,7 +6,7 @@ import {
   PanelRightClose,
   UserRoundPen,
 } from 'lucide-react';
-import { memo, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { possessive } from '../../lib/format';
 import { useKozmo } from '../../store/store';
 import { useUi } from '../../store/ui';
@@ -25,7 +25,9 @@ import {
 import { Transcript } from './Transcript';
 
 /** How many conversation views stay mounted (hidden) for instant switching back. */
-const KEEP_MOUNTED = 3;
+const KEEP_MOUNTED = 6;
+/** Bots whose current conversation is prepared, hidden, in idle time. */
+const PREPARE_BOTS = 4;
 
 /** The selected bot: its header, then its conversation. */
 export function Workspace({ botId }: { botId: string }) {
@@ -170,28 +172,53 @@ function ConversationStack({ botId }: { botId: string }) {
   const existing = useKozmo((s) => recent.map((m) => (s.conversations[m.id] ? '1' : '0')).join(''));
   const mounted = recent.filter((_, i) => existing[i] !== '0');
 
+  // In idle time, prepare (render, hidden) the conversation each nearby bot would open with,
+  // so a first visit only has to show it.
+  const prepare = useKozmo((s) =>
+    s.botOrder
+      .filter((id) => id !== botId)
+      .slice(0, PREPARE_BOTS)
+      .map((id) => {
+        const conversationId = s.lastConversationByBot[id] ?? s.conversationsByBot[id]?.[0];
+        const transcript = conversationId ? s.transcripts[conversationId] : undefined;
+        return conversationId && transcript && !transcript.loading ? `${id}:${conversationId}` : '';
+      })
+      .filter(Boolean)
+      .join(','),
+  );
+  useEffect(() => {
+    if (!prepare) return;
+    const add = (): void =>
+      setRecent((list) => {
+        const next = [...list];
+        for (const pair of prepare.split(',')) {
+          const [owner = '', id = ''] = pair.split(':');
+          if (next.length >= KEEP_MOUNTED) break;
+          if (!next.some((m) => m.id === id)) next.push({ id, botId: owner });
+        }
+        return next.length === list.length ? list : next;
+      });
+    if (typeof requestIdleCallback !== 'function') {
+      const timer = setTimeout(add, 200);
+      return () => clearTimeout(timer);
+    }
+    const handle = requestIdleCallback(add, { timeout: 2000 });
+    return () => cancelIdleCallback(handle);
+  }, [prepare]);
+
   const waitingForList =
     !selected && (listStatus === 'loading' || listStatus === 'idle') && !hasConversations;
 
   return (
     <div className="relative min-h-0 flex-1">
-      {mounted.map((m) => {
-        const active = m.id === selected;
-        return (
-          <div
-            key={m.id}
-            className="absolute inset-0 flex flex-col"
-            style={active ? undefined : hiddenStyle}
-            inert={!active}
-            aria-hidden={!active || undefined}
-            data-conversation={m.id}
-            data-active={active}
-          >
-            <Transcript conversationId={m.id} botId={m.botId} active={active} />
-            <Composer botId={m.botId} conversationId={m.id} active={active} />
-          </div>
-        );
-      })}
+      {mounted.map((m) => (
+        <ConversationView
+          key={m.id}
+          conversationId={m.id}
+          botId={m.botId}
+          active={m.id === selected}
+        />
+      ))}
       {selected === null ? (
         <div className="absolute inset-0 flex flex-col" data-conversation="new" data-active="true">
           {waitingForList ? <div className="flex-1" /> : <NewConversationView botId={botId} />}
@@ -200,6 +227,46 @@ function ConversationStack({ botId }: { botId: string }) {
     </div>
   );
 }
+
+/**
+ * One conversation, shown or kept hidden. A view prepared before it was ever shown is laid out
+ * once while invisible, then parked with `content-visibility: hidden`, which keeps that layout:
+ * showing it later costs a paint, not a layout.
+ */
+const ConversationView = memo(function ConversationView({
+  conversationId,
+  botId,
+  active,
+}: {
+  conversationId: string;
+  botId: string;
+  active: boolean;
+}) {
+  const [laidOut, setLaidOut] = useState(active);
+  if (active && !laidOut) setLaidOut(true);
+  useEffect(() => {
+    if (laidOut) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setLaidOut(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [laidOut]);
+  return (
+    <div
+      className="absolute inset-0 flex flex-col"
+      style={active ? undefined : laidOut ? hiddenStyle : layingOutStyle}
+      inert={!active}
+      aria-hidden={!active || undefined}
+      data-conversation={conversationId}
+      data-active={active}
+    >
+      <Transcript conversationId={conversationId} botId={botId} active={active} />
+      <Composer botId={botId} conversationId={conversationId} active={active} />
+    </div>
+  );
+});
+
+const layingOutStyle: CSSProperties = { visibility: 'hidden', pointerEvents: 'none' };
 
 const hiddenStyle: CSSProperties = {
   contentVisibility: 'hidden',
