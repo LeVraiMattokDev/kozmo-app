@@ -164,7 +164,13 @@ describe('provider manifests', () => {
     expect(registry.info(get('claude')).connectionMethods[0]).toMatchObject({
       method: 'subscription',
       computerKinds: ['container', 'local'],
+      acceptsPastedToken: true,
     });
+    // Only a token-based subscription can be pasted; credential files cannot.
+    for (const id of ['codex', 'opencode', 'pi', 'gemini'])
+      expect(registry.info(get(id)).connectionMethods.some((m) => m.acceptsPastedToken)).toBe(
+        false,
+      );
     expect(() => registry.assertInstalledLocally(get('codex'))).toThrow(
       /not installed on this machine/,
     );

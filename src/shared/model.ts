@@ -497,6 +497,11 @@ export const ConnectionMethodInfoSchema = z.object({
   unlocks: z.string().nullable(),
   /** Where this connection works. */
   computerKinds: z.array(ComputerKindSchema),
+  /**
+   * True when the person may paste the subscription's token themselves
+   * (`connections.setSubscriptionToken`), for example the one `claude setup-token` prints.
+   */
+  acceptsPastedToken: z.boolean(),
 });
 export type ConnectionMethodInfo = z.infer<typeof ConnectionMethodInfoSchema>;
 

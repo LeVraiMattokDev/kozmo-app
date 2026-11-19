@@ -115,6 +115,7 @@ function connectionMethods(manifest: ProviderManifest): ConnectionMethodInfo[] {
         unlocks: spec.unlocks,
         // A token in the environment works anywhere; credential files live in Kozmo's volumes.
         computerKinds: spec.delivery.kind === 'env' ? [...manifest.computerKinds] : ['container'],
+        acceptsPastedToken: spec.delivery.kind === 'env' && spec.tokenPattern !== null,
       });
     } else if (spec.method === 'api-key') {
       methods.push({
@@ -125,6 +126,7 @@ function connectionMethods(manifest: ProviderManifest): ConnectionMethodInfo[] {
           : 'Paste the key here.',
         unlocks: null,
         computerKinds: [...manifest.computerKinds],
+        acceptsPastedToken: false,
       });
     } else if (
       manifest.computerKinds.includes('local') &&
@@ -137,6 +139,7 @@ function connectionMethods(manifest: ProviderManifest): ConnectionMethodInfo[] {
         instructions: `Kozmo uses the sign-in of ${manifest.name} on this machine, for bots with a local computer.`,
         unlocks: null,
         computerKinds: ['local'],
+        acceptsPastedToken: false,
       });
     }
   }
