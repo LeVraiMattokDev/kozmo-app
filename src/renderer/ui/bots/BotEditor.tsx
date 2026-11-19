@@ -1,5 +1,5 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import { Archive, Box, FolderOpen, Laptop, Save, Trash2 } from 'lucide-react';
+import { Archive, Box, CheckCircle2, FolderOpen, Laptop, Save, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   defaultAutonomyFor,
@@ -16,6 +16,7 @@ import { useApi, useKozmo, useKozmoStore } from '../../store/store';
 import { useUi, type EditorTab } from '../../store/ui';
 import { useActions } from '../actions';
 import { Button } from '../primitives/Button';
+import { CopyButton } from '../primitives/CopyButton';
 import { ChoiceList, Field, Input, Select, Textarea, type SelectOption } from '../primitives/Form';
 import { Confirm, Modal } from '../primitives/Overlay';
 import { Callout, ErrorState, Pill, Skeleton } from '../primitives/States';
@@ -51,6 +52,44 @@ export const autonomyChoices = [
     description: 'Never asks. Best when it has its own isolated computer.',
   },
 ];
+
+const allLevels: readonly Autonomy[] = ['ask', 'auto-edit', 'full'];
+
+/** The autonomy levels a provider's agent can honour on a kind of computer. */
+export function autonomyLevelsFor(
+  provider: ProviderInfo | undefined,
+  kind: ComputerKind,
+): readonly Autonomy[] {
+  const levels = provider?.autonomyLevels[kind];
+  return levels && levels.length > 0 ? levels : allLevels;
+}
+
+/** The level a new bot gets: the kind's usual default when the agent supports it (as the core). */
+export function defaultAutonomyOf(
+  provider: ProviderInfo | undefined,
+  kind: ComputerKind,
+): Autonomy {
+  const levels = autonomyLevelsFor(provider, kind);
+  const preferred = defaultAutonomyFor(kind);
+  return levels.includes(preferred) ? preferred : (levels[0] ?? preferred);
+}
+
+/** Why some levels are not offered, in plain words; `null` when every level is. */
+export function autonomyLimit(
+  provider: ProviderInfo | undefined,
+  kind: ComputerKind,
+): string | null {
+  if (!provider) return null;
+  const levels = autonomyLevelsFor(provider, kind);
+  if (levels.length === allLevels.length) return null;
+  const elsewhere = provider.autonomyLevels[kind === 'container' ? 'local' : 'container'];
+  if (levels.length === 1 && levels[0] === 'full') {
+    if (kind === 'container' && elsewhere.length > 1)
+      return `${provider.name} cannot ask before it acts inside an isolated computer, so there it always works on its own. That is what the isolated computer is for: it only reaches its own disk and the folders you share.`;
+    return `${provider.name} has no way to ask before it acts, so it always works on its own.${kind === 'local' ? ' On this machine that means it can change anything your account can.' : ''}`;
+  }
+  return `${provider.name} cannot use the other levels ${kind === 'container' ? 'in an isolated computer' : 'on this machine'}.`;
+}
 
 function providerOptions(
   providers: readonly ProviderInfo[],
@@ -119,7 +158,6 @@ function CreateBot({ onClose }: { onClose: () => void }) {
   const kind: ComputerKind = chosenKind ?? (engineFound ? 'container' : 'local');
   const [folder, setFolder] = useState<{ folderToken: string; path: string } | null>(null);
   const [chosenAutonomy, setChosenAutonomy] = useState<Autonomy | null>(null);
-  const autonomy = chosenAutonomy ?? defaultAutonomyFor(kind);
   const usable = (id: string | null): boolean => {
     const p = providers.find((x) => x.id === id);
     return p !== undefined && p.available && p.computerKinds.includes(kind);
@@ -136,6 +174,11 @@ function CreateBot({ onClose }: { onClose: () => void }) {
   const [pending, setPending] = useState(false);
 
   const provider = providers.find((p) => p.id === providerId);
+  // A choice the agent cannot honour here falls back to its default.
+  const autonomy =
+    chosenAutonomy !== null && autonomyLevelsFor(provider, kind).includes(chosenAutonomy)
+      ? chosenAutonomy
+      : defaultAutonomyOf(provider, kind);
 
   const submit = async (): Promise<void> => {
     const nextErrors: typeof errors = {};
@@ -444,8 +487,9 @@ function AgentFields({
 }) {
   const provider = providers.find((p) => p.id === providerId);
   const models = modelOptions(provider);
-  const connection = useKozmo((s) => (providerId ? s.connections[providerId] : undefined));
-  const actions = useActions();
+  const levels = autonomyLevelsFor(provider, kind);
+  const limit = autonomyLimit(provider, kind);
+  const fallback = defaultAutonomyOf(provider, kind);
   return (
     <>
       <Section title="Agent">
@@ -477,19 +521,10 @@ function AgentFields({
           ) : null}
         </div>
         {providerNote}
-        {provider && connection && connection.state !== 'connected' ? (
-          <Callout
-            tone="warning"
-            title={`${provider.name} is not connected yet`}
-            action={
-              <Button size="sm" onClick={actions.openConnections}>
-                Connect
-              </Button>
-            }
-          >
-            You can create the bot now and connect before you talk to it.
-          </Callout>
+        {provider && kind === 'local' && provider.local ? (
+          <LocalInstall provider={provider} />
         ) : null}
+        {provider ? <ConnectionNote provider={provider} kind={kind} /> : null}
         {provider?.needsAgentCommand ? (
           <Field
             label="Command that starts the agent"
@@ -512,15 +547,103 @@ function AgentFields({
       <Section title="How much it may do alone">
         <ChoiceList<Autonomy>
           label="How much it may do alone"
-          value={autonomy}
+          value={levels.includes(autonomy) ? autonomy : fallback}
           onChange={onAutonomy}
-          options={autonomyChoices.map((choice) => ({
-            ...choice,
-            badge: choice.value === defaultAutonomyFor(kind) ? <Pill>Default</Pill> : null,
-          }))}
+          options={autonomyChoices.map((choice) => {
+            const offered = levels.includes(choice.value);
+            return {
+              ...choice,
+              description: offered
+                ? choice.description
+                : `Not available for ${provider?.name ?? 'this agent'} here.`,
+              disabled: !offered,
+              badge:
+                offered && choice.value === fallback && levels.length > 1 ? (
+                  <Pill>Default</Pill>
+                ) : null,
+            };
+          })}
         />
+        {limit ? (
+          <p className="text-xs text-fg-2" data-testid="autonomy-limit">
+            {limit}
+          </p>
+        ) : null}
       </Section>
     </>
+  );
+}
+
+/** On a local computer: whether the agent's program is on this machine, and how to get it. */
+function LocalInstall({ provider }: { provider: ProviderInfo }) {
+  const local = provider.local;
+  if (!local) return null;
+  const programs = local.programs.join(' and ');
+  if (local.found)
+    return (
+      <p className="flex items-center gap-1.5 text-xs text-fg-2" data-testid="local-install">
+        <CheckCircle2 size={13} className="shrink-0 text-success" aria-hidden />
+        <span>
+          <span className="font-mono text-fg">{programs}</span> is installed on this machine.
+        </span>
+      </p>
+    );
+  return (
+    <Callout tone="warning" title={`${provider.name} is not installed on this machine`}>
+      <span data-testid="local-install">
+        A bot on this machine runs your own copy of {provider.name}. Kozmo looked for{' '}
+        <span className="font-mono text-xs text-fg">{programs}</span>.
+      </span>
+      {local.installHint ? (
+        <span className="mt-1.5 flex items-center gap-1.5">
+          <span className="min-w-0 flex-1 rounded-md bg-code px-2 py-1 font-mono text-xs break-all text-fg">
+            {installCommand(local.installHint)}
+          </span>
+          <CopyButton text={installCommand(local.installHint)} label="Copy the command" />
+        </span>
+      ) : null}
+    </Callout>
+  );
+}
+
+/** The command in an install hint such as "Install Codex: npm install -g …". */
+function installCommand(hint: string): string {
+  const colon = hint.indexOf(': ');
+  return colon === -1 ? hint : hint.slice(colon + 2);
+}
+
+/** Whether the bot will be able to answer with the provider's current connection, and why. */
+function ConnectionNote({ provider, kind }: { provider: ProviderInfo; kind: ComputerKind }) {
+  const connection = useKozmo((s) => s.connections[provider.id]);
+  const actions = useActions();
+  if (!connection) return null;
+  if (connection.state === 'connected') return null;
+  if (provider.worksWithoutSignIn)
+    return (
+      <p className="text-xs text-fg-2">
+        {provider.name} answers with its free models without signing in. Connect it to use your own
+        subscription or key.
+      </p>
+    );
+  if (kind === 'local' && provider.connectionMethods.some((m) => m.method === 'local-login'))
+    return (
+      <p className="text-xs text-fg-2">
+        On this machine, {provider.name} uses its own sign-in. Sign in with it once if you have not
+        already, or connect a key in Connections.
+      </p>
+    );
+  return (
+    <Callout
+      tone="warning"
+      title={`${provider.name} is not connected yet`}
+      action={
+        <Button size="sm" onClick={actions.openConnections}>
+          Connect
+        </Button>
+      }
+    >
+      You can create the bot now and connect before you talk to it.
+    </Callout>
   );
 }
 
@@ -694,10 +817,14 @@ function AgentTab({ bot }: { bot: Bot }) {
   const [providerId, setProviderId] = useState(bot.providerId);
   const [model, setModel] = useState(bot.model ?? '');
   const [command, setCommand] = useState(joinCommandLine(bot.agentCommand));
-  const [autonomy, setAutonomy] = useState<Autonomy>(bot.autonomy);
+  const [chosenAutonomy, setAutonomy] = useState<Autonomy>(bot.autonomy);
   const [errors, setErrors] = useState<{ command?: string }>({});
   const { save, pending, error } = useSave(bot.id);
   const provider = providers.find((p) => p.id === providerId);
+  // Another agent may not honour the level chosen for this one: its default is used then.
+  const autonomy = autonomyLevelsFor(provider, kind).includes(chosenAutonomy)
+    ? chosenAutonomy
+    : defaultAutonomyOf(provider, kind);
   const dirty =
     providerId !== bot.providerId ||
     model !== (bot.model ?? '') ||

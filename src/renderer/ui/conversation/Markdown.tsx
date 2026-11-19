@@ -1,12 +1,11 @@
-import { Check, Copy } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { Token, Tokens } from 'marked';
-import { Fragment, memo, useState, type ReactNode } from 'react';
-import { copyText } from '../../lib/clipboard';
+import { Fragment, memo, type ReactNode } from 'react';
 import { languageForFence, type Line } from '../../lib/highlight/protocol';
 import { useHighlight } from '../../lib/highlight/client';
 import { parseMarkdown } from '../../lib/markdown/parse';
 import { useActions } from '../actions';
-import { IconButton } from '../primitives/Button';
+import { CopyButton } from '../primitives/CopyButton';
 
 /**
  * Bot prose as Markdown. Untrusted: it is rendered as React elements from parsed tokens, never
@@ -263,27 +262,5 @@ export function HighlightedLines({ lines }: { lines: readonly Line[] }) {
         </Fragment>
       ))}
     </>
-  );
-}
-
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <IconButton
-      label={copied ? 'Copied' : label}
-      size="xs"
-      onClick={() => {
-        void copyText(text).then((ok) => {
-          setCopied(ok);
-          if (ok) setTimeout(() => setCopied(false), 1400);
-        });
-      }}
-    >
-      {copied ? (
-        <Check size={13} className="text-success" aria-hidden />
-      ) : (
-        <Copy size={13} aria-hidden />
-      )}
-    </IconButton>
   );
 }

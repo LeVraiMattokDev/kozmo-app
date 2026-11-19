@@ -6,7 +6,8 @@ import type { Diff, PlanEntry, ProviderInfo, ToolCallItem } from '../../shared/m
 
 /**
  * The providers as the core describes them (`providers.list`), mirrored from the manifests:
- * Claude Code is not installed on this machine, OpenCode is, so both local states show.
+ * Claude Code and OpenCode are installed on this machine, the others are not, so both local
+ * states show.
  */
 export const mockProviders: ProviderInfo[] = [
   {
@@ -83,12 +84,7 @@ export const mockProviders: ProviderInfo[] = [
         acceptsPastedToken: false,
       },
     ],
-    local: {
-      found: false,
-      programs: ['claude-agent-acp'],
-      installHint:
-        'Install Claude Code’s ACP adapter: npm install -g @agentclientprotocol/claude-agent-acp',
-    },
+    local: { found: true, programs: ['claude-agent-acp'], installHint: null },
     worksWithoutSignIn: false,
     verifiedVersion: '0.109.0 (Claude Code 2.1.328)',
   },

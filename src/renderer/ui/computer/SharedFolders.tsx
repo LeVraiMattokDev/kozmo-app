@@ -25,6 +25,23 @@ export function SharedFolders({ computer }: { computer: Computer }) {
   const [pending, setPending] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
+  const [switching, setSwitching] = useState<string | null>(null);
+
+  const setReadOnlyOf = async (folderName: string, next: boolean): Promise<void> => {
+    setSwitching(folderName);
+    try {
+      await api.invoke('computers.setSharedFolderReadOnly', {
+        computerId: computer.id,
+        name: folderName,
+        readOnly: next,
+      });
+      setChanged(true);
+    } catch (error) {
+      toastError(asUserError(error));
+    } finally {
+      setSwitching(null);
+    }
+  };
 
   const add = async (): Promise<void> => {
     const trimmed = name.trim();
@@ -132,6 +149,18 @@ export function SharedFolders({ computer }: { computer: Computer }) {
                 <span className="truncate text-2xs text-fg-3" title={folder.hostPath}>
                   {folder.hostPath}
                 </span>
+                <div className="mt-1.5" data-testid="read-only-switch">
+                  <Switch
+                    checked={folder.readOnly}
+                    disabled={switching === folder.name}
+                    onCheckedChange={(next) => void setReadOnlyOf(folder.name, next)}
+                    label={
+                      <span className="text-xs font-normal text-fg-2">
+                        Read only<span className="sr-only"> for /shared/{folder.name}</span>
+                      </span>
+                    }
+                  />
+                </div>
               </div>
               <IconButton
                 label={`Stop sharing ${folder.name}`}
@@ -201,11 +230,6 @@ export function SharedFolders({ computer }: { computer: Computer }) {
         >
           Share another folder
         </Button>
-      ) : null}
-      {computer.sharedFolders.length > 0 ? (
-        <p className="px-1 text-2xs text-fg-3">
-          To change read only, stop sharing the folder and share it again.
-        </p>
       ) : null}
       <Confirm
         open={removing !== null}

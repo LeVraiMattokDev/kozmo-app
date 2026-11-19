@@ -42,12 +42,17 @@ describe('applyItemChanges', () => {
 });
 
 describe('orderBots', () => {
-  it('puts the person’s order first, then the rest oldest first, without archived bots', () => {
-    const bot = (id: string, createdAt: number, archived = false) =>
-      ({ id, createdAt, archivedAt: archived ? 1 : null }) as never;
-    const bots = { a: bot('a', 1), b: bot('b', 2), c: bot('c', 3), d: bot('d', 4, true) };
-    expect(orderBots(bots, [])).toEqual(['a', 'b', 'c']);
-    expect(orderBots(bots, ['c', 'a'])).toEqual(['c', 'a', 'b']);
+  it('follows the positions the core keeps, then age, without archived bots', () => {
+    const bot = (id: string, position: number, createdAt: number, archived = false) =>
+      ({ id, position, createdAt, archivedAt: archived ? 1 : null }) as never;
+    const bots = {
+      a: bot('a', 2, 1),
+      b: bot('b', 0, 2),
+      c: bot('c', 1, 3),
+      d: bot('d', 0, 4, true),
+    };
+    expect(orderBots(bots)).toEqual(['b', 'c', 'a']);
+    expect(orderBots({ x: bot('x', 0, 5), y: bot('y', 0, 4) })).toEqual(['y', 'x']);
   });
 });
 
@@ -138,6 +143,11 @@ describe('store with the mock API', () => {
     const [first, second] = store.getState().botOrder;
     store.getState().reorderBot(second ?? '', 0);
     expect(store.getState().botOrder.slice(0, 2)).toEqual([second, first]);
+    // Kept by the core: a fresh store over the same backend sees the same order.
+    const again = createKozmoStore(api);
+    await again.getState().init();
+    await waitFor(() => again.getState().botOrder[0] === second);
+    again.getState().dispose();
     store.getState().dispose();
   });
 });

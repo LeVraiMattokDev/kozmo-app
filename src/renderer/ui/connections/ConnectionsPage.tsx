@@ -3,6 +3,7 @@ import {
   CircleAlert,
   ExternalLink,
   KeyRound,
+  Laptop,
   LogIn,
   LogOut,
   Plug,
@@ -10,7 +11,7 @@ import {
 } from 'lucide-react';
 import { lazy, memo, Suspense, useState } from 'react';
 import type { UserError } from '../../../shared/errors';
-import type { Connection, ProviderInfo } from '../../../shared/model';
+import type { ComputerKind, Connection, ProviderInfo } from '../../../shared/model';
 import { asUserError } from '../../lib/errors';
 import { cx, formatRelative, plural } from '../../lib/format';
 import { useApi, useKozmo } from '../../store/store';
@@ -21,6 +22,7 @@ import { Input } from '../primitives/Form';
 import { Confirm } from '../primitives/Overlay';
 import { Callout, EmptyState, Pill, StatusDot, type Tone } from '../primitives/States';
 import { PageHeader } from '../settings/PageHeader';
+import { TokenForm } from './TokenForm';
 
 const SignInDialog = lazy(() => import('./SignInDialog'));
 
@@ -54,18 +56,22 @@ export default function ConnectionsPage() {
 
 function connectionTone(
   connection: Connection | undefined,
-  available: boolean,
+  provider: ProviderInfo,
 ): { label: string; tone: Tone } {
-  if (!available) return { label: 'Not available yet', tone: 'neutral' };
+  if (!provider.available) return { label: 'Not available yet', tone: 'neutral' };
   switch (connection?.state) {
     case 'connected':
-      return { label: 'Connected', tone: 'success' };
+      return connection.verified || connection.method === 'local-login'
+        ? { label: 'Connected', tone: 'success' }
+        : { label: 'Signed in, not verified yet', tone: 'accent' };
     case 'checking':
       return { label: 'Checking', tone: 'accent' };
     case 'error':
       return { label: 'Needs attention', tone: 'danger' };
     default:
-      return { label: 'Not connected', tone: 'neutral' };
+      return provider.worksWithoutSignIn
+        ? { label: 'Works without signing in', tone: 'success' }
+        : { label: 'Not connected', tone: 'neutral' };
   }
 }
 
@@ -75,25 +81,42 @@ const methodLabel = {
   'local-login': 'Signed in on this machine',
 } as const;
 
+const methodIcon = {
+  subscription: <LogIn size={15} aria-hidden />,
+  'api-key': <KeyRound size={15} aria-hidden />,
+  'local-login': <Laptop size={15} aria-hidden />,
+} as const;
+
+/** Where a way to connect works, in words. */
+export function kindsLabel(kinds: readonly ComputerKind[]): string {
+  const container = kinds.includes('container');
+  const local = kinds.includes('local');
+  if (container && local) return 'For isolated computers and this machine';
+  if (container) return 'For isolated computers';
+  if (local) return 'For bots on this machine';
+  return '';
+}
+
 export const ProviderCard = memo(function ProviderCard({ provider }: { provider: ProviderInfo }) {
   const api = useApi();
   const actions = useActions();
   const connection = useKozmo((s) => s.connections[provider.id]);
+  const engineFound = useKozmo((s) => s.engine?.state === 'found');
   const botCount = useKozmo(
     (s) => s.botOrder.filter((id) => s.bots[id]?.providerId === provider.id).length,
   );
   const toastError = useUi((s) => s.toastError);
-  const [keyOpen, setKeyOpen] = useState(false);
+  const [form, setForm] = useState<'key' | 'token' | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [signInUnavailable, setSignInUnavailable] = useState<UserError | null>(null);
-  const status = connectionTone(connection, provider.available);
+  const status = connectionTone(connection, provider);
   const connected = connection?.state === 'connected';
-  const canSubscribe = provider.signInMethods.includes('subscription');
-  const canKey = provider.signInMethods.includes('api-key');
-  const localOnly =
-    provider.signInMethods.length > 0 && provider.signInMethods.every((m) => m === 'local-login');
+  const methods = provider.connectionMethods;
+  const keyMethod = methods.find((m) => m.method === 'api-key');
+  const usedMethod = methods.find((m) => m.method === connection?.method);
+  const localOnly = methods.length > 0 && methods.every((m) => m.method === 'local-login');
 
   const check = async (): Promise<void> => {
     setChecking(true);
@@ -113,6 +136,7 @@ export const ProviderCard = memo(function ProviderCard({ provider }: { provider:
         connection?.state === 'error' ? 'border-danger-solid/35' : 'border-line',
       )}
       data-testid="provider-card"
+      data-connection={connection?.state ?? 'disconnected'}
       aria-label={provider.name}
     >
       <div className="flex items-start gap-4 p-4">
@@ -130,15 +154,25 @@ export const ProviderCard = memo(function ProviderCard({ provider }: { provider:
                 )
               }
             >
-              {status.label}
+              <span data-testid="connection-status">{status.label}</span>
             </Pill>
           </div>
           <p className="text-sm text-fg-2">{provider.description}</p>
           {connected ? (
-            <p className="text-xs text-fg-3">
-              {connection.method ? methodLabel[connection.method] : 'Connected'}
+            <p className="text-xs text-fg-3" data-testid="connection-detail">
+              {usedMethod?.label ??
+                (connection.method ? methodLabel[connection.method] : 'Connected')}
               {connection.detail ? ` · ${connection.detail}` : ''}
-              {connection.checkedAt ? ` · checked ${formatRelative(connection.checkedAt)}` : ''}
+              {connection.verified && connection.verifiedAt
+                ? ` · worked ${formatRelative(connection.verifiedAt)}`
+                : connection.method !== 'local-login'
+                  ? ' · verified when a bot first answers with it'
+                  : ''}
+            </p>
+          ) : provider.worksWithoutSignIn ? (
+            <p className="text-xs text-fg-3">
+              Its free models answer without an account. Connect to use your own subscription or key
+              instead.
             </p>
           ) : null}
           {botCount > 0 ? (
@@ -162,11 +196,75 @@ export const ProviderCard = memo(function ProviderCard({ provider }: { provider:
             <div className="px-4 pb-3">
               <Callout tone="neutral" title="Subscription sign-in is not available yet">
                 {signInUnavailable.message}
-                {canKey ? ' You can use an API key instead.' : ''}
+                {keyMethod ? ' You can use an API key instead.' : ''}
               </Callout>
             </div>
           ) : null}
-          {keyOpen ? <ApiKeyForm provider={provider} onDone={() => setKeyOpen(false)} /> : null}
+          {!connected && methods.length > 0 ? (
+            <ul className="flex flex-col border-t border-line" aria-label="Ways to connect">
+              {methods.map((method) => (
+                <li
+                  key={method.method}
+                  className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-b-0"
+                  data-testid="connection-method"
+                  data-method={method.method}
+                >
+                  <span className="mt-0.5 text-fg-2">{methodIcon[method.method]}</span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-sm font-medium text-fg">{method.label}</span>
+                    {method.unlocks ? (
+                      <span className="text-xs text-fg-2">{method.unlocks}</span>
+                    ) : method.method === 'local-login' ? (
+                      <span className="text-xs text-fg-2">{method.instructions}</span>
+                    ) : null}
+                    <span className="text-2xs text-fg-3">
+                      {kindsLabel(method.computerKinds)}
+                      {method.method === 'subscription' && !engineFound
+                        ? ' · signing in needs the container engine'
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {method.method === 'subscription' ? (
+                      <>
+                        {method.acceptsPastedToken ? (
+                          <Button size="sm" variant="ghost" onClick={() => setForm('token')}>
+                            Paste a token
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={!engineFound}
+                          onClick={() => setSignIn(true)}
+                        >
+                          Sign in
+                        </Button>
+                      </>
+                    ) : method.method === 'api-key' ? (
+                      <Button size="sm" onClick={() => setForm('key')}>
+                        Add key
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        icon={<RefreshCw size={14} aria-hidden />}
+                        pending={checking}
+                        onClick={() => void check()}
+                      >
+                        Check
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {form === 'key' ? (
+            <ApiKeyForm provider={provider} onDone={() => setForm(null)} />
+          ) : form === 'token' ? (
+            <TokenForm provider={provider} onDone={() => setForm(null)} />
+          ) : null}
           <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
             {connected ? (
               <>
@@ -189,40 +287,19 @@ export const ProviderCard = memo(function ProviderCard({ provider }: { provider:
                   </Button>
                 )}
               </>
-            ) : (
-              <>
-                {canSubscribe ? (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon={<LogIn size={14} aria-hidden />}
-                    onClick={() => setSignIn(true)}
-                  >
-                    Sign in with your subscription
-                  </Button>
-                ) : null}
-                {canKey && !keyOpen ? (
-                  <Button
-                    size="sm"
-                    variant={canSubscribe ? 'secondary' : 'primary'}
-                    icon={<KeyRound size={14} aria-hidden />}
-                    onClick={() => setKeyOpen(true)}
-                  >
-                    Use an API key
-                  </Button>
-                ) : null}
-                {localOnly || connection?.state === 'error' ? (
-                  <Button
-                    size="sm"
-                    icon={<RefreshCw size={14} aria-hidden />}
-                    pending={checking}
-                    onClick={() => void check()}
-                  >
-                    Check again
-                  </Button>
-                ) : null}
-              </>
-            )}
+            ) : connection?.state === 'error' ? (
+              <Button
+                size="sm"
+                icon={<RefreshCw size={14} aria-hidden />}
+                pending={checking}
+                onClick={() => void check()}
+              >
+                Check again
+              </Button>
+            ) : null}
+            {provider.verifiedVersion ? (
+              <span className="text-2xs text-fg-3">Tested with {provider.verifiedVersion}</span>
+            ) : null}
             {provider.homepage ? (
               <Button
                 size="sm"
@@ -257,7 +334,7 @@ export const ProviderCard = memo(function ProviderCard({ provider }: { provider:
         description={
           botCount > 0
             ? `${plural(botCount, 'bot')} using ${provider.name} will not be able to answer until you connect again.`
-            : 'Kozmo forgets this sign-in. You can connect again at any time.'
+            : 'Kozmo forgets this sign-in everywhere: the keychain and every bot’s computer. You can connect again at any time.'
         }
         confirmLabel="Disconnect"
         onConfirm={() =>

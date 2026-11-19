@@ -82,10 +82,8 @@ export interface KozmoState {
   providers: ProviderInfo[];
   connections: Record<string, Connection>;
   bots: Record<string, Bot>;
-  /** Active bots in the person's order. */
+  /** Active bots in the person's order (their `position`, kept by the core). */
   botOrder: string[];
-  /** The person's own order of bots, kept on this machine. */
-  customOrder: string[];
   activity: Record<string, BotActivity>;
   computers: Record<string, Computer>;
   /**
@@ -194,7 +192,6 @@ function initialState(): KozmoState {
     connections: {},
     bots: {},
     botOrder: [],
-    customOrder: readPref('botOrder', [], isStringArray),
     activity: {},
     computers: {},
     progress: {},
@@ -231,19 +228,11 @@ function sortConversationIds(
     .sort((a, b) => (conversations[b]?.updatedAt ?? 0) - (conversations[a]?.updatedAt ?? 0));
 }
 
-/** Active bots, in the person's order first, then oldest first. */
-export function orderBots(bots: Record<string, Bot>, customOrder: readonly string[]): string[] {
-  const rank = new Map(customOrder.map((id, index) => [id, index]));
+/** Active bots, in the person's order (`position`), then oldest first. */
+export function orderBots(bots: Record<string, Bot>): string[] {
   return Object.values(bots)
     .filter((b) => b.archivedAt === null)
-    .sort((a, b) => {
-      const ra = rank.get(a.id);
-      const rb = rank.get(b.id);
-      if (ra !== undefined && rb !== undefined) return ra - rb;
-      if (ra !== undefined) return -1;
-      if (rb !== undefined) return 1;
-      return a.createdAt - b.createdAt;
-    })
+    .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
     .map((b) => b.id);
 }
 
@@ -573,7 +562,7 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
       'bot.changed': ({ bot }) =>
         set((s) => {
           const bots = { ...s.bots, [bot.id]: bot };
-          const botOrder = orderBots(bots, s.customOrder);
+          const botOrder = orderBots(bots);
           const leaving = bot.archivedAt !== null && s.selectedBotId === bot.id;
           return {
             bots,
@@ -661,20 +650,27 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
             api.invoke('approvals.list', {}),
           ]);
         const botMap = byId(bots, (b) => b.id);
-        set((s) => ({
+        set({
           appInfo,
           settings,
           firstRun,
           providers,
           connections: byId(connections, (c) => c.providerId),
           bots: botMap,
-          botOrder: orderBots(botMap, s.customOrder),
+          botOrder: orderBots(botMap),
           activity: byId(activity, (a) => a.botId),
           computers: byId(computers, (c) => c.id),
           approvals: byId(approvals, (a) => a.id),
           ready: true,
-        }));
+        });
         void get().refreshEngine();
+        // An earlier version kept the order on this machine only: hand it to the core once.
+        const kept = readPref('botOrder', [], isStringArray).filter((id) => botMap[id]);
+        if (kept.length > 0) {
+          writePref('botOrder', []);
+          const rest = get().botOrder.filter((id) => !kept.includes(id));
+          void run(() => api.invoke('bots.reorder', { botIds: [...kept, ...rest] }));
+        }
       },
 
       prefetch() {
@@ -834,8 +830,16 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
         if (from === -1) return;
         order.splice(from, 1);
         order.splice(Math.max(0, Math.min(order.length, toIndex)), 0, botId);
-        set((s) => ({ customOrder: order, botOrder: orderBots(s.bots, order) }));
-        writePref('botOrder', order);
+        // Shown at once; the core stores it and confirms with `bot.changed` events.
+        set((s) => {
+          const bots = { ...s.bots };
+          order.forEach((id, position) => {
+            const bot = bots[id];
+            if (bot && bot.position !== position) bots[id] = { ...bot, position };
+          });
+          return { bots, botOrder: orderBots(bots) };
+        });
+        void run(() => api.invoke('bots.reorder', { botIds: order }));
       },
 
       dispose() {
