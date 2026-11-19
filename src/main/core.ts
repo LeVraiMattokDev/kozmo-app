@@ -372,6 +372,11 @@ export class Core {
     return this.#s.computers.get(computerId);
   }
 
+  /** The container of a running sign-in (integration tests). */
+  signInContainerName(signInId: string): string | null {
+    return this.#s.connections.signInContainerName(signInId);
+  }
+
   /** The engine objects' names (tests). */
   get engineNames(): EngineNames | null {
     return this.#services?.names ?? null;
