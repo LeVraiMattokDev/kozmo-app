@@ -103,10 +103,16 @@ export class Engine {
 
   // Pulls an image, calling onProgress(line) for each JSON progress object.
   pull(image, onProgress = () => {}) {
-    const [repo, tag = 'latest'] = image.split(/:(?=[^/]+$)/);
+    // A digest reference (name@sha256:...) goes whole into fromImage; name:tag is split.
+    let query;
+    if (image.includes('@')) query = `fromImage=${encodeURIComponent(image)}`;
+    else {
+      const [repo, tag = 'latest'] = image.split(/:(?=[^/]+$)/);
+      query = `fromImage=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`;
+    }
     return new Promise((resolve, reject) => {
       const req = http.request(
-        { socketPath: this.socketPath, method: 'POST', path: `/${API}/images/create?fromImage=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`, headers: { Host: 'engine' } },
+        { socketPath: this.socketPath, method: 'POST', path: `/${API}/images/create?${query}`, headers: { Host: 'engine' } },
         (res) => {
           let buf = '';
           let lastError = null;
@@ -121,10 +127,12 @@ export class Engine {
                 const o = JSON.parse(line);
                 if (o.error) lastError = o.error;
                 onProgress(o);
-              } catch {}
+              } catch {
+                lastError = lastError || (res.statusCode >= 400 ? line : null);
+              }
             }
           });
-          res.on('end', () => (res.statusCode >= 400 || lastError ? reject(new Error(lastError || `pull ${res.statusCode}`)) : resolve()));
+          res.on('end', () => (res.statusCode >= 400 || lastError ? reject(new Error(lastError || `pull ${res.statusCode} ${buf}`)) : resolve()));
         },
       );
       req.on('error', reject);

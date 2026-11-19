@@ -6,13 +6,15 @@
 // empty home volume.
 //
 // Run:  node research/bootstrap-measure.mjs docker|podman [--keep]
-//   --keep  leave the tools volume (kozmo-research-tools) for the other scripts.
+//   --keep          leave the tools volume (kozmo-research-tools) for the other scripts.
+//   --no-interrupt  one uninterrupted cold run (true cold time) instead of interrupt + resume.
 // Everything it creates is named kozmo-research-* and removed at the end unless --keep.
 import { connect, ensurePodmanService } from './lib/engine.mjs';
 import { PREFIX, BASE_IMAGE, TOOLS, runBootstrap, botComputerSpec } from './lib/computer.mjs';
 
 const engineName = process.argv[2] || 'docker';
 const keep = process.argv.includes('--keep');
+const noInterrupt = process.argv.includes('--no-interrupt'); // measure one clean cold run instead
 const stopService = engineName === 'podman' ? await ensurePodmanService() : () => {};
 const e = await connect(engineName);
 const TOOLS_VOL = `${PREFIX}tools`;
@@ -47,7 +49,7 @@ t0 = t();
     name,
     onEvent: async (ev) => {
       progress(ev);
-      if (!killed && ev.id === 'agent-codex' && ev.state === 'begin') {
+      if (!noInterrupt && !killed && ev.id === 'agent-codex' && ev.state === 'begin') {
         killed = true;
         removal = new Promise((res) => setTimeout(() => e.remove(name).then(res), 4000)); // force-remove mid npm ci
       }
@@ -55,6 +57,7 @@ t0 = t();
   }).catch((err) => ({ error: err.message }));
   const r = await run;
   await removal;
+  if (noInterrupt) await e.remove(name);
   results.interruptedAfter = secs(t0, t());
   console.log('  interrupted run ended:', r.error || `exit ${r.code}`);
 }

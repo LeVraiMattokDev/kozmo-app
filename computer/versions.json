@@ -9,69 +9,147 @@
   "toolsMount": "/opt/kozmo",
   "node": {
     "version": "24.22.3",
-    "x64": { "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz", "sha256": "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb" },
-    "arm64": { "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.xz", "sha256": "6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c" }
+    "x64": {
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz",
+      "sha256": "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"
+    },
+    "arm64": {
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.xz",
+      "sha256": "6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c"
+    }
   },
   "binaries": [
+    {
+      "id": "tini",
+      "version": "0.19.0",
+      "bin": "tini",
+      "purpose": "PID 1 of every bot computer: reaps zombies and forwards signals, independent of the engine's own init (Podman needs catatonit installed for Init: true).",
+      "x64": {
+        "url": "https://github.com/krallin/tini/releases/download/v0.19.0/tini-static-amd64",
+        "sha256": "c5b0666b4cb676901f90dfcb37106783c5fe2077b04590973b885950611b30ee"
+      },
+      "arm64": {
+        "url": "https://github.com/krallin/tini/releases/download/v0.19.0/tini-static-arm64",
+        "sha256": "eae1d3aa50c48fb23b8cbdf4e369d0910dfc538566bfd09df89a774aa84a48b9"
+      }
+    },
     {
       "id": "ripgrep",
       "version": "15.2.0",
       "bin": "rg",
-      "x64": { "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz", "sha256": "33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c", "member": "ripgrep-15.2.0-x86_64-unknown-linux-musl/rg" },
-      "arm64": { "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-unknown-linux-musl.tar.gz", "sha256": "800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915", "member": "ripgrep-15.2.0-aarch64-unknown-linux-musl/rg" }
+      "x64": {
+        "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c",
+        "member": "ripgrep-15.2.0-x86_64-unknown-linux-musl/rg"
+      },
+      "arm64": {
+        "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-unknown-linux-musl.tar.gz",
+        "sha256": "800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915",
+        "member": "ripgrep-15.2.0-aarch64-unknown-linux-musl/rg"
+      }
     },
     {
       "id": "jq",
       "version": "1.8.2",
       "bin": "jq",
-      "x64": { "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64", "sha256": "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f" },
-      "arm64": { "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64", "sha256": "8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309" }
+      "x64": {
+        "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64",
+        "sha256": "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+      },
+      "arm64": {
+        "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64",
+        "sha256": "8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309"
+      }
+    },
+    {
+      "id": "fd",
+      "version": "10.5.2",
+      "bin": "fd",
+      "purpose": "Pi downloads fd on first start when it is missing from PATH.",
+      "x64": {
+        "url": "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "7e2d07fa2b8807642aaec67b7e2972a9fbe4db26fcb340a7372392db42b26694",
+        "member": "fd-v10.5.2-x86_64-unknown-linux-musl/fd"
+      },
+      "arm64": {
+        "url": "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-aarch64-unknown-linux-musl.tar.gz",
+        "sha256": "63ea52cb31586e6d98efa2f06d73d542f16c7d0c4af0f07b579aaf9714cf907a",
+        "member": "fd-v10.5.2-aarch64-unknown-linux-musl/fd"
+      }
     }
   ],
   "agents": [
     {
       "id": "claude",
       "label": "Claude Code",
-      "packages": { "@agentclientprotocol/claude-agent-acp": "0.109.0", "@anthropic-ai/claude-agent-sdk": "0.3.328 (via lock; bundles Claude Code 2.1.328)" },
+      "packages": {
+        "@agentclientprotocol/claude-agent-acp": "0.109.0",
+        "@anthropic-ai/claude-agent-sdk": "0.3.328 (via lock; bundles Claude Code 2.1.328)"
+      },
       "bins": {
         "claude-agent-acp": "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
         "claude": "native:node_modules/@anthropic-ai/claude-agent-sdk-linux-{arch}/claude"
       },
-      "smoke": ["claude --version", "claude-agent-acp --help"]
+      "smoke": [
+        "claude --version",
+        "claude-agent-acp --help"
+      ]
     },
     {
       "id": "codex",
       "label": "Codex",
-      "packages": { "@agentclientprotocol/codex-acp": "2.8.0", "@openai/codex": "0.170.0" },
+      "packages": {
+        "@agentclientprotocol/codex-acp": "2.8.0",
+        "@openai/codex": "0.170.0"
+      },
       "bins": {
         "codex-acp": "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
         "codex": "node_modules/@openai/codex/bin/codex.js"
       },
-      "smoke": ["codex --version"]
+      "smoke": [
+        "codex --version"
+      ]
     },
     {
       "id": "opencode",
       "label": "OpenCode",
-      "packages": { "opencode-ai": "1.19.6" },
-      "bins": { "opencode": "native:node_modules/opencode-linux-{arch}/bin/opencode" },
-      "smoke": ["opencode --version"]
+      "packages": {
+        "opencode-ai": "1.19.6"
+      },
+      "bins": {
+        "opencode": "native:node_modules/opencode-linux-{arch}/bin/opencode"
+      },
+      "smoke": [
+        "opencode --version"
+      ]
     },
     {
       "id": "pi",
       "label": "Pi",
-      "packages": { "@earendil-works/pi-coding-agent": "1.5.2", "pi-acp": "0.0.34" },
+      "packages": {
+        "@earendil-works/pi-coding-agent": "1.5.2",
+        "pi-acp": "0.0.34"
+      },
       "bins": {
         "pi": "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
         "pi-acp": "node_modules/pi-acp/dist/index.js"
       },
-      "smoke": ["pi --version"]
+      "smoke": [
+        "pi --version"
+      ]
     },
     {
       "id": "gemini",
       "label": "Gemini CLI",
-      "packages": { "@google/gemini-cli": "0.69.0" },
-      "bins": { "gemini": "node_modules/@google/gemini-cli/bundle/gemini.js" },
-      "smoke": ["gemini --version"]
+      "packages": {
+        "@google/gemini-cli": "0.69.0"
+      },
+      "bins": {
+        "gemini": "node_modules/@google/gemini-cli/bundle/gemini.js"
+      },
+      "smoke": [
+        "gemini --version"
+      ]
     }
   ]
 }

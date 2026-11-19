@@ -37,12 +37,14 @@ export function botComputerSpec({ image = BASE_IMAGE, home, tools, shared, share
   return {
     Image: image,
     Hostname: hostname,
+    // PID 1 is tini from the tools volume (reaps zombies, forwards SIGTERM on stop). The engines'
+    // own Init option is not portable: rootless Podman fails when catatonit is not installed.
+    ...(tools ? { Entrypoint: [`${TOOLS}/bin/tini`, '-s', '--'] } : {}),
     Cmd: ['sleep', 'infinity'],
     Env: [PATH_ENV, 'LANG=C.UTF-8'],
     WorkingDir: '/root',
     Labels: { 'app.kozmo.research': '1', ...labels },
     HostConfig: {
-      Init: true, // reaps zombies left by agents' children; PID 1 is docker-init / catatonit
       Mounts: mounts,
       CapDrop: ['ALL'],
       CapAdd: CAPS,

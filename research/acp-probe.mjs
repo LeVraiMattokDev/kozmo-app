@@ -179,7 +179,7 @@ async function probe(id) {
   conn.close();
   result.stderr = stderr.slice(0, 4000);
   result.transcript = transcript;
-  const file = path.join(outDir, `acp-${id}-${authMethod ? 'auth-' + authMethod : fakeKey ? 'fake-key' : 'signed-out'}.json`);
+  const file = path.join(outDir, `acp-${engineName === 'docker' ? '' : engineName + '-'}${id}-${authMethod ? 'auth-' + authMethod : fakeKey ? 'fake-key' : 'signed-out'}.json`);
   fs.writeFileSync(file, JSON.stringify(result, null, 2));
   return result;
 }
