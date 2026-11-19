@@ -23,10 +23,7 @@ import {
 } from './api';
 import { KozmoError, UserErrorSchema, toUserError, type UserError } from './errors';
 
-export const ipcChannels = {
-  call: 'kozmo:call',
-  event: 'kozmo:event',
-} as const;
+export { ipcChannels } from './channels';
 
 export type Envelope<T = unknown> = { ok: true; value: T } | { ok: false; error: UserError };
 

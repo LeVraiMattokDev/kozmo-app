@@ -1,0 +1,103 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens. Every colour, radius and duration the interface uses is a CSS variable here,
+ * defined once for the dark theme and once for the light theme. Tailwind utilities map to them
+ * through @theme (for example `bg-surface`, `text-muted`, `border-line`, `bg-accent`).
+ * The theme follows the system unless <html data-theme="dark|light"> forces one.
+ */
+:root {
+  --kz-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --kz-font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', 'JetBrains Mono', monospace;
+  --kz-radius: 8px;
+  --kz-duration: 150ms;
+
+  /* Light theme */
+  --kz-bg: #fafafa;
+  --kz-surface: #ffffff;
+  --kz-surface-2: #f2f2f4;
+  --kz-text: #17181c;
+  --kz-muted: #5f6370;
+  --kz-line: #e2e3e8;
+  --kz-accent: #4f5bd5;
+  --kz-accent-text: #ffffff;
+  --kz-danger: #c4352b;
+  --kz-warning: #a86400;
+  --kz-success: #2f7d4f;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --kz-bg: #111214;
+    --kz-surface: #18191c;
+    --kz-surface-2: #212226;
+    --kz-text: #ececf1;
+    --kz-muted: #9a9cab;
+    --kz-line: #2c2e34;
+    --kz-accent: #7d86ff;
+    --kz-accent-text: #0d0e12;
+    --kz-danger: #ff6b5e;
+    --kz-warning: #f0a845;
+    --kz-success: #5cc98a;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --kz-bg: #111214;
+  --kz-surface: #18191c;
+  --kz-surface-2: #212226;
+  --kz-text: #ececf1;
+  --kz-muted: #9a9cab;
+  --kz-line: #2c2e34;
+  --kz-accent: #7d86ff;
+  --kz-accent-text: #0d0e12;
+  --kz-danger: #ff6b5e;
+  --kz-warning: #f0a845;
+  --kz-success: #5cc98a;
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --kz-duration: 0ms;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--kz-font-sans);
+  --font-mono: var(--kz-font-mono);
+  --radius-kz: var(--kz-radius);
+  --color-bg: var(--kz-bg);
+  --color-surface: var(--kz-surface);
+  --color-surface-2: var(--kz-surface-2);
+  --color-text: var(--kz-text);
+  --color-muted: var(--kz-muted);
+  --color-line: var(--kz-line);
+  --color-accent: var(--kz-accent);
+  --color-accent-text: var(--kz-accent-text);
+  --color-danger: var(--kz-danger);
+  --color-warning: var(--kz-warning);
+  --color-success: var(--kz-success);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--kz-bg);
+  color: var(--kz-text);
+  font-family: var(--kz-font-sans);
+  font-size: 14px;
+}
+
+/* Off-screen transcript items skip layout and paint until they scroll into view. */
+.kz-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+}

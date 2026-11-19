@@ -1,0 +1,42 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { KozmoApi } from '../shared/api';
+import { createApiClient } from '../shared/ipc';
+import { createKozmoStore } from './store/store';
+import { App } from './ui/App';
+import './styles.css';
+
+async function createApi(): Promise<KozmoApi | null> {
+  const onListenerError = (event: string, error: unknown): void => {
+    console.error(`Listener for ${event} failed`, error);
+  };
+  if (window.kozmo) return createApiClient(window.kozmo, onListenerError);
+  // `npm run dev:ui`: the mock is only bundled in that mode.
+  if (import.meta.env.MODE === 'mock') {
+    const { createMockApi } = await import('./dev/mockApi');
+    return createMockApi({ onListenerError }).api;
+  }
+  return null;
+}
+
+async function boot(): Promise<void> {
+  const container = document.getElementById('root');
+  if (!container) return;
+  const root = createRoot(container);
+  const api = await createApi();
+  if (!api) {
+    root.render(<p style={{ padding: 24 }}>Kozmo’s interface runs inside the Kozmo app.</p>);
+    return;
+  }
+  const store = createKozmoStore(api);
+  root.render(
+    <StrictMode>
+      <App api={api} store={store} />
+    </StrictMode>,
+  );
+  await store.getState().init();
+  // Marks the first frame after the data arrived; read by the performance tests.
+  requestAnimationFrame(() => performance.mark('kozmo:interactive'));
+}
+
+void boot();
