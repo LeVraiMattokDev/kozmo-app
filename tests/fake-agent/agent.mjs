@@ -24,6 +24,7 @@
 //   notice                                   sends a notice
 //   oversize                                 sends values beyond every limit Kozmo stores
 //   flood                                    asks for huge terminal output and many terminals
+//   huge                                     a reply of several megabytes
 //   anything else                            echoes the prompt
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -613,6 +614,11 @@ async function runPrompt(session, prompt) {
       for (const terminalId of ids)
         await request('terminal/release', { sessionId: session.id, terminalId });
       await streamReply(`kept ${out.output.length} opened ${ids.length}`);
+      return finish();
+    }
+    case 'huge': {
+      const chunk = 'y'.repeat(64 * 1024);
+      for (let i = 0; i < 48; i++) say(session, chunk);
       return finish();
     }
     case 'model':

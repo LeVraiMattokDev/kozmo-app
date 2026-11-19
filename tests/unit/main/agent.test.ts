@@ -506,6 +506,17 @@ describe('ACP client against the fake agent', () => {
     expect(Number(opened)).toBeLessThanOrEqual(32);
   }, 60_000);
 
+  it('keeps a reply of a few megabytes to a size the transcript can carry', async () => {
+    const t = setup();
+    const { conversationId } = await createFakeBot(t);
+    const { turn, items } = await send(t, conversationId, 'huge');
+    expect(turn.state).toBe('completed');
+    const text = botText(items);
+    expect(text.length).toBeGreaterThan(500_000);
+    expect(text.length).toBeLessThanOrEqual(1_000_100);
+    expect(text.endsWith('…')).toBe(true);
+  }, 60_000);
+
   it('cancels running turns and stops agents on shutdown', async () => {
     const t = setup();
     const { conversationId } = await createFakeBot(t);

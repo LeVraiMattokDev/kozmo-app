@@ -116,7 +116,7 @@ A connection is how a provider's sign-in reaches its bots. There is one per prov
 
 ## Storage
 
-SQLite in the app data directory, write-ahead logging, migrations numbered and applied in a transaction at start. A failed or interrupted migration leaves the previous database intact and the app says what happened. Items are stored one row each with their `seq`; large tool output is truncated in the database beyond a fixed size and kept in full only in the bot's computer.
+SQLite in the app data directory, write-ahead logging, migrations numbered and applied in a transaction at start. A failed or interrupted migration leaves the previous database intact and the app says what happened. Items are stored one row each with their `seq`; large tool output is truncated in the database beyond a fixed size and kept in full only in the bot's computer. A single message or thought beyond a million characters is cut, with a mark.
 
 ## The API between interface and core
 

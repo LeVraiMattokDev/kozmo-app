@@ -18,6 +18,14 @@ import type { ItemBatcher } from './batcher';
 
 /** Largest stored size of one text field of a tool call (output, terminal output, diff side). */
 export const MAX_TOOL_FIELD_CHARS = 64 * 1024;
+/**
+ * Longest text Kozmo keeps in one message or thought. Every streamed change rewrites the item in
+ * the database and a whole item crosses IPC when a conversation opens, so a reply beyond this is
+ * cut, with a mark that says so.
+ */
+export const MAX_MESSAGE_CHARS = 1_000_000;
+const CUT_MARK = '\n\n…';
+
 /** Longest title Kozmo keeps (the schema's limit for tool calls and approvals). */
 export const MAX_TITLE_CHARS = 2000;
 
@@ -242,11 +250,15 @@ export class Transcript {
       current.item.id === this.#lastItemId &&
       (messageId === null || current.messageId === null || current.messageId === messageId)
     ) {
+      const room = MAX_MESSAGE_CHARS - current.item.text.length;
+      if (room <= 0) return; // Already cut.
+      if (text.length > room) text = `${text.slice(0, room)}${CUT_MARK}`;
       const item = { ...current.item, text: current.item.text + text };
       this.#text = { item, messageId: current.messageId ?? messageId };
       this.#deps.batcher.append(item, text);
       return;
     }
+    if (text.length > MAX_MESSAGE_CHARS) text = `${text.slice(0, MAX_MESSAGE_CHARS)}${CUT_MARK}`;
     const item = { ...this.#base(), type, text };
     this.#text = { item, messageId };
     this.#emit(item);
