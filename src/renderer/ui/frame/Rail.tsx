@@ -22,7 +22,7 @@ import {
 import { asUserError } from '../../lib/errors';
 import { cx } from '../../lib/format';
 import { isMac } from '../../lib/shortcuts';
-import { useApi, useKozmo, useKozmoStore } from '../../store/store';
+import { botLacksConnection, useApi, useKozmo, useKozmoStore } from '../../store/store';
 import { useUi } from '../../store/ui';
 import { useActions } from '../actions';
 import { Avatar } from '../bots/Avatar';
@@ -390,12 +390,7 @@ const BotRow = memo(function BotRow({
 function RailFooter({ collapsed }: { collapsed: boolean }) {
   const view = useUi((s) => s.view);
   const actions = useActions();
-  const connectionTrouble = useKozmo((s) => {
-    const used = new Set(s.botOrder.map((id) => s.bots[id]?.providerId));
-    return Object.values(s.connections).some(
-      (c) => used.has(c.providerId) && (c.state === 'error' || c.state === 'disconnected'),
-    );
-  });
+  const connectionTrouble = useKozmo((s) => s.botOrder.some((id) => botLacksConnection(s, id)));
   return (
     <div
       className={cx(

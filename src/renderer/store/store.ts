@@ -228,6 +228,21 @@ function sortConversationIds(
     .sort((a, b) => (conversations[b]?.updatedAt ?? 0) - (conversations[a]?.updatedAt ?? 0));
 }
 
+/**
+ * True when a bot cannot answer for lack of a connection: its provider's sign-in is missing and
+ * it has no way around it (free models, or the agent's own sign-in on this machine).
+ */
+export function botLacksConnection(s: KozmoState, botId: string): boolean {
+  const bot = s.bots[botId];
+  const connection = bot ? s.connections[bot.providerId] : undefined;
+  if (!bot || !connection || connection.state === 'connected' || connection.state === 'checking')
+    return false;
+  if (connection.state === 'error') return true;
+  const provider = s.providers.find((p) => p.id === bot.providerId);
+  const kind = s.computers[bot.computerId]?.kind ?? 'container';
+  return kind === 'container' && !(provider?.worksWithoutSignIn ?? false);
+}
+
 /** Active bots, in the person's order (`position`), then oldest first. */
 export function orderBots(bots: Record<string, Bot>): string[] {
   return Object.values(bots)

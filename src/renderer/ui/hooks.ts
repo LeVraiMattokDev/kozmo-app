@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { isTurnFinished } from '../../shared/model';
 import { possessive } from '../lib/format';
-import { useKozmo } from '../store/store';
+import { botLacksConnection, useKozmo } from '../store/store';
 import type { AvatarMood } from './bots/Avatar';
 import type { Tone } from './primitives/States';
 
@@ -27,9 +27,7 @@ export function useBotStatus(botId: string): BotStatus {
     if (computer?.state === 'error') return 'computer-error';
     if (computer?.state === 'creating') return 'creating';
     if (computer?.state === 'starting') return 'starting';
-    const connection = bot ? s.connections[bot.providerId] : undefined;
-    if (connection && connection.state !== 'connected' && connection.state !== 'checking')
-      return 'disconnected';
+    if (botLacksConnection(s, botId)) return 'disconnected';
     return 'idle';
   });
   return statusFor(key);

@@ -30,6 +30,8 @@ test('OpenCode writes and runs a small program, asking first, and its files appe
     const view = activeView(page);
     // OpenCode answers without signing in, so nothing blocks the composer.
     await expect(view.getByText(/is not connected/)).toHaveCount(0);
+    // And Connections does not ask for attention because of it.
+    await expect(page.getByRole('button', { name: 'Connections', exact: true })).toBeVisible();
     await shot(page, 'o01-opencode-bot');
     await send(
       page,
@@ -45,7 +47,7 @@ test('OpenCode writes and runs a small program, asking first, and its files appe
       if ((await pending.count()) > 0) {
         if (approvals === 0) await shot(page, 'o02-opencode-asks-first');
         approvals++;
-        await page.keyboard.press('y');
+        await pending.first().getByRole('button', { name: 'Allow once' }).click();
         await expect(pending).toHaveCount(0, { timeout: 30_000 });
         continue;
       }

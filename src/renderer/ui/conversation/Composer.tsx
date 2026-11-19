@@ -13,7 +13,13 @@ import { KozmoError } from '../../../shared/errors';
 import { isTurnFinished, type TurnState } from '../../../shared/model';
 import { asUserError } from '../../lib/errors';
 import { cx, possessive } from '../../lib/format';
-import { useApi, useKozmo, useKozmoStore, type KozmoState } from '../../store/store';
+import {
+  botLacksConnection,
+  useApi,
+  useKozmo,
+  useKozmoStore,
+  type KozmoState,
+} from '../../store/store';
 import { getDraft, setDraft, useUi, type QueuedMessage } from '../../store/ui';
 import { useActions } from '../actions';
 import { Button, IconButton, Spinner } from '../primitives/Button';
@@ -285,8 +291,7 @@ function computeBlock(s: KozmoState, botId: string, conversationId: string | nul
   if (connection?.state === 'checking')
     return { kind: 'checking', provider: provider?.name ?? 'The agent' };
   // A bot on this machine uses the agent's own sign-in there; free models need none at all.
-  const needsConnection = kind === 'container' && !(provider?.worksWithoutSignIn ?? false);
-  if (needsConnection && connection && connection.state !== 'connected') {
+  if (botLacksConnection(s, botId) && connection) {
     const ways = (provider?.connectionMethods ?? [])
       .filter((m) => m.computerKinds.includes('container'))
       .map((m) => (m.method === 'api-key' ? 'an API key' : `your ${m.label}`));
