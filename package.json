@@ -24,7 +24,7 @@
     "test:e2e:containers": "playwright test --config playwright.containers.config.ts",
     "test:containers": "vitest run --config vitest.containers.config.ts",
     "test:perf": "playwright test --config playwright.perf.config.ts",
-    "package": "electron-vite build && electron-builder --publish never",
+    "package": "electron-vite build && node scripts/third-party-notices.mjs && electron-builder --config electron-builder.config.mjs --publish never",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {

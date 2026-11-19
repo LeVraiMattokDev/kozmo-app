@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for software centres (GNOME Software, KDE Discover). The packaging step
+     fills in @VERSION@ and @DATE@ and installs it as /usr/share/metainfo/ch.kozmo.desktop.metainfo.xml. -->
+<component type="desktop-application">
+  <id>ch.kozmo.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Kozmo</name>
+  <summary>A small team of AI bots, each with its own computer</summary>
+  <developer id="ch.kozmo">
+    <name>Kozmo contributors</name>
+  </developer>
+  <description>
+    <p>
+      Kozmo is a desktop app for a small team of AI bots. Each bot has a face, a job, a model and
+      its own computer. You talk to it, it works on its computer, and you watch, steer and approve.
+    </p>
+    <p>
+      Bots run on the AI subscriptions and accounts you already have, through the official agent
+      programs that speak the Agent Client Protocol. Each bot's computer is a container on your
+      own container engine (Docker or Podman), or a folder on this machine if you prefer.
+    </p>
+  </description>
+  <launchable type="desktop-id">kozmo.desktop</launchable>
+  <provides>
+    <binary>kozmo</binary>
+  </provides>
+  <url type="homepage">https://github.com/LeVraiMattokDev/kozmo-app</url>
+  <url type="bugtracker">https://github.com/LeVraiMattokDev/kozmo-app/issues</url>
+  <categories>
+    <category>Development</category>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>AI</keyword>
+    <keyword>agent</keyword>
+    <keyword>bot</keyword>
+    <keyword>assistant</keyword>
+  </keywords>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>
