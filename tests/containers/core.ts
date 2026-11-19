@@ -103,10 +103,7 @@ export async function sendAndWait(
 }
 
 export function botText(items: Item[]): string {
-  return items
-    .filter((i) => i.type === 'bot-message')
-    .map((i) => (i.type === 'bot-message' ? i.text : ''))
-    .join('');
+  return items.flatMap((i) => (i.type === 'bot-message' ? [i.text] : [])).join('');
 }
 
 export const isPodman = (): boolean => engineName() === 'podman';

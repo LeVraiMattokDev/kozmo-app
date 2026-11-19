@@ -148,7 +148,9 @@ describe(`real agents signed out (${isPodman() ? 'Podman' : 'Docker'})`, () => {
         `${providerId} sign-in prompt`,
       );
     } catch (error) {
-      throw new Error(`${String(error)}\n--- output ---\n${output().slice(-3000)}`);
+      throw new Error(`${String(error)}\n--- output ---\n${output().slice(-3000)}`, {
+        cause: error,
+      });
     }
     const name = t.core.signInContainerName(session.id);
     expect(name).toMatch(/^kozmo-test-signin-/);

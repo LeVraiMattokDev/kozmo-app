@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- asymmetric matchers are typed any */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FrameDecoder } from '../../src/main/computers/engine/mux';
 import { discoverEngine } from '../../src/main/computers/engine/discovery';
