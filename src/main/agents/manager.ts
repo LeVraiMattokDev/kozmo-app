@@ -1,0 +1,822 @@
+import * as acp from '@agentclientprotocol/sdk';
+import { KozmoError, describeError, toUserError, type ErrorCode, type UserError } from '../../shared/errors';
+import type { EventSink } from '../../shared/ipc';
+import {
+  isTurnFinished,
+  type Approval,
+  type ApprovalRequestItem,
+  type Bot,
+  type BotActivity,
+  type BotActivityState,
+  type Conversation,
+  type Item,
+  type StopReason,
+  type Turn,
+  type TurnState,
+  type UserMessageItem,
+} from '../../shared/model';
+import type { Computer } from '../computers/computer';
+import type { ComputerRegistry } from '../computers/registry';
+import { resolveAgentLaunch, type LaunchVariables, type ProviderRegistry } from '../providers';
+import type { Store } from '../storage/store';
+import type { ItemBatcher } from './batcher';
+import { AgentConnection, withTimeout } from './connection';
+import { automaticAllowOption, needsApproval } from './permissions';
+import { ClientTerminals } from './terminals';
+import { Transcript, mapPermissionKind, mapToolKind } from './transcript';
+
+export interface AgentTimeouts {
+  /** How long the agent may take to answer `initialize`. */
+  initializeMs: number;
+  /** How long `session/new` or `session/load` may take. */
+  sessionMs: number;
+  /** After `session/cancel`, how long before the process is killed. */
+  cancelGraceMs: number;
+  /** A running turn with no message from the agent for this long is failed. */
+  inactivityMs: number;
+}
+
+export const defaultTimeouts: AgentTimeouts = {
+  initializeMs: 60_000,
+  sessionMs: 60_000,
+  cancelGraceMs: 5_000,
+  inactivityMs: 15 * 60_000,
+};
+
+export interface AgentManagerDeps {
+  store: Store;
+  events: EventSink;
+  computers: ComputerRegistry;
+  providers: ProviderRegistry;
+  batcher: ItemBatcher;
+  timeouts: AgentTimeouts;
+  launchVariables: (computer: Computer) => Omit<LaunchVariables, 'home'>;
+  /** Extra environment for the agent from the provider's connection (secrets). */
+  credentialsEnv: (providerId: string) => Record<string, string>;
+  clientVersion: string;
+  newId: () => string;
+  now: () => number;
+  log: (message: string) => void;
+}
+
+interface PendingApproval {
+  approval: Approval;
+  item: ApprovalRequestItem;
+  resolve: (response: acp.RequestPermissionResponse) => void;
+}
+
+interface TurnRun {
+  turn: Turn;
+  botId: string;
+  approvals: Map<string, PendingApproval>;
+  cancelRequested: boolean;
+  /** Set when Kozmo had to kill the agent: why, for the notice. */
+  killedBecause: 'cancel-timeout' | 'inactivity' | 'shutdown' | null;
+  cancelTimer: NodeJS.Timeout | null;
+  inactivityTimer: NodeJS.Timeout | null;
+  finished: boolean;
+}
+
+/** One conversation's live agent: process, ACP session and transcript. */
+interface LiveConversation {
+  conversationId: string;
+  transcript: Transcript;
+  connection: AgentConnection | null;
+  sessionId: string | null;
+  /** Session updates are dropped while `session/load` replays history Kozmo already has. */
+  replaying: boolean;
+  run: TurnRun | null;
+}
+
+const LOAD_HISTORY_MESSAGES = 30;
+const LOAD_HISTORY_CHARS = 20_000;
+
+/**
+ * Runs conversations' turns against their bots' agents. Guarantees that every turn reaches a
+ * terminal state: the agent finishes, is cancelled, crashes, hangs, breaks the protocol, or
+ * the app quits.
+ */
+export class AgentManager {
+  readonly #deps: AgentManagerDeps;
+  readonly #live = new Map<string, LiveConversation>();
+  readonly #activity = new Map<string, BotActivityState>();
+  #shuttingDown = false;
+
+  constructor(deps: AgentManagerDeps) {
+    this.#deps = deps;
+  }
+
+  // --- Startup recovery ------------------------------------------------------------------------
+
+  /**
+   * Ends turns and approvals left open by a previous run that did not shut down cleanly.
+   * Call once at start, before the interface loads.
+   */
+  recoverInterruptedTurns(): void {
+    const { store } = this.#deps;
+    for (const turn of store.listUnfinishedTurns()) {
+      const transcript = this.#transcriptFor(turn.conversationId);
+      transcript.beginTurn(turn.id);
+      for (const item of store.listTurnItems(turn.id)) {
+        if (item.type === 'approval-request' && item.state === 'pending') {
+          transcript.updateApproval(item, 'cancelled', null);
+        }
+        if (item.type === 'tool-call' && (item.status === 'pending' || item.status === 'running')) {
+          this.#deps.batcher.upsert({ ...item, status: 'failed' });
+        }
+      }
+      transcript.notice('warning', 'Kozmo closed before the bot finished. Send a message to continue.', 'APP_CLOSING');
+      this.#deps.batcher.flush(turn.conversationId);
+      store.saveTurn({
+        ...turn,
+        state: 'cancelled',
+        stopReason: 'cancelled',
+        error: new KozmoError('APP_CLOSING', 'Kozmo closed before the bot finished.').toUserError(),
+        endedAt: this.#deps.now(),
+      });
+    }
+    for (const approval of store.listPendingApprovals()) {
+      store.saveApproval({ ...approval, state: 'cancelled', decidedAt: this.#deps.now() });
+    }
+  }
+
+  // --- Queries ---------------------------------------------------------------------------------
+
+  activities(bots: readonly Bot[]): BotActivity[] {
+    return bots.map((bot) => this.#activityOf(bot.id));
+  }
+
+  pendingApprovals(): Approval[] {
+    const result: Approval[] = [];
+    for (const live of this.#live.values()) {
+      for (const pending of live.run?.approvals.values() ?? []) result.push(pending.approval);
+    }
+    return result.sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  isRunning(conversationId: string): boolean {
+    const run = this.#live.get(conversationId)?.run;
+    return run !== null && run !== undefined && !run.finished;
+  }
+
+  // --- Sending ---------------------------------------------------------------------------------
+
+  /**
+   * Starts a turn: records the message, then runs the agent in the background. Returns as soon
+   * as the turn exists.
+   */
+  send(conversationId: string, text: string): { turn: Turn; item: UserMessageItem } {
+    if (this.#shuttingDown) throw new KozmoError('APP_CLOSING');
+    const { store } = this.#deps;
+    const conversation = this.#conversation(conversationId);
+    if (conversation.archivedAt !== null) throw new KozmoError('CONVERSATION_ARCHIVED');
+    const bot = this.#bot(conversation.botId);
+    if (bot.archivedAt !== null) throw new KozmoError('BOT_ARCHIVED');
+    if (this.isRunning(conversationId)) throw new KozmoError('TURN_IN_PROGRESS');
+
+    const live = this.#liveFor(conversationId);
+    const isFirstMessage = store.nextSeq(conversationId) === 0;
+    const now = this.#deps.now();
+    const turn: Turn = {
+      id: this.#deps.newId(),
+      conversationId,
+      state: 'queued',
+      stopReason: null,
+      usage: null,
+      error: null,
+      startedAt: now,
+      endedAt: null,
+    };
+    const run: TurnRun = {
+      turn,
+      botId: bot.id,
+      approvals: new Map(),
+      cancelRequested: false,
+      killedBecause: null,
+      cancelTimer: null,
+      inactivityTimer: null,
+      finished: false,
+    };
+    live.run = run;
+    live.transcript.beginTurn(turn.id);
+    const item = live.transcript.userMessage(text);
+    this.#deps.batcher.flush(conversationId);
+    store.saveTurn(turn);
+    this.#deps.events.emit('turn.changed', { turn });
+
+    const updated: Conversation = {
+      ...conversation,
+      updatedAt: now,
+      ...(conversation.titleIsCustom || !isFirstMessage ? {} : { title: titleFromMessage(text) }),
+    };
+    store.updateConversation(updated);
+    this.#deps.events.emit('conversation.changed', { conversation: updated });
+    this.#updateActivity(bot.id);
+
+    void this.#runTurn(live, run, bot, text).catch((error: unknown) => {
+      // #runTurn handles its own failures; this is a last resort so a turn never stays open.
+      this.#deps.log(`Turn runner failed: ${describeError(error)}`);
+      this.#finish(live, run, 'failed', 'error', toUserError(error));
+    });
+    return { turn, item };
+  }
+
+  async #runTurn(live: LiveConversation, run: TurnRun, bot: Bot, text: string): Promise<void> {
+    const computer = this.#deps.computers.get(bot.computerId);
+    let connection: AgentConnection;
+    let sessionId: string;
+    let prefix: string | null;
+    // A turn cancelled while its agent starts is already finished; the agent is kept for later.
+    try {
+      await computer.start();
+      if (run.finished) return;
+      connection = await this.#ensureConnection(live, bot, computer);
+      if (run.finished) return;
+      ({ sessionId, prefix } = await this.#ensureSession(live, connection, bot, computer));
+      if (run.finished) return;
+    } catch (error) {
+      if (run.finished) return;
+      this.#deps.log(`Could not start the agent: ${describeError(error)}`);
+      return this.#finish(live, run, 'failed', 'error', toUserError(error, 'AGENT_START_FAILED'));
+    }
+
+    this.#setTurnState(live, run, 'running');
+    this.#armInactivity(live, run);
+
+    const prompt: acp.ContentBlock[] = [];
+    if (prefix) prompt.push({ type: 'text', text: prefix });
+    prompt.push({ type: 'text', text });
+
+    type Outcome = { kind: 'response'; response: acp.PromptResponse } | { kind: 'error'; error: unknown } | { kind: 'ended' };
+    const outcome: Outcome = await Promise.race([
+      connection.agent
+        .request(acp.methods.agent.session.prompt, { sessionId, prompt })
+        .then((response): Outcome => ({ kind: 'response', response }), (error: unknown): Outcome => ({ kind: 'error', error })),
+      connection.ended.then((): Outcome => ({ kind: 'ended' })),
+    ]);
+    if (run.finished) return;
+
+    if (outcome.kind === 'response') {
+      const stop = outcome.response.stopReason;
+      if (stop === 'cancelled' || run.cancelRequested) {
+        return this.#finish(live, run, 'cancelled', 'cancelled', null);
+      }
+      if (stop === 'refusal') {
+        live.transcript.notice('warning', 'The bot declined to continue.', null);
+      } else if (stop === 'max_tokens' || stop === 'max_turn_requests') {
+        live.transcript.notice('info', 'The bot stopped because it reached its limit for one reply.', null);
+      }
+      return this.#finish(live, run, 'completed', stop, null);
+    }
+
+    if (outcome.kind === 'ended' || !connection.alive) {
+      const end = await connection.ended;
+      if (run.killedBecause === null && !run.cancelRequested) {
+        this.#deps.log(
+          `Agent exited during a turn (code ${end.exit?.exitCode ?? 'none'}, signal ${end.exit?.signal ?? 'none'}): ${end.stderrTail}`,
+        );
+      }
+      return this.#finishAfterEnd(live, run);
+    }
+
+    // The prompt request failed while the agent is still alive.
+    const error = outcome.error;
+    if (run.cancelRequested) return this.#finish(live, run, 'cancelled', 'cancelled', null);
+    this.#deps.log(`Prompt failed: ${describeError(error)}`);
+    const userError = agentErrorToUserError(error);
+    return this.#finish(live, run, 'failed', 'error', userError);
+  }
+
+  /** The agent process is gone: decide what that means for the turn. */
+  #finishAfterEnd(live: LiveConversation, run: TurnRun): void {
+    if (run.killedBecause === 'inactivity') {
+      return this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_TIMEOUT').toUserError());
+    }
+    if (run.killedBecause === 'cancel-timeout') {
+      live.transcript.notice('info', 'The bot did not stop in time, so Kozmo stopped its program.', null);
+      return this.#finish(live, run, 'cancelled', 'cancelled', null);
+    }
+    if (run.killedBecause === 'shutdown') {
+      return this.#finish(live, run, 'cancelled', 'cancelled', new KozmoError('APP_CLOSING').toUserError());
+    }
+    if (run.cancelRequested) return this.#finish(live, run, 'cancelled', 'cancelled', null);
+    return this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_CRASHED').toUserError());
+  }
+
+  // --- Agent process and session ---------------------------------------------------------------
+
+  async #ensureConnection(live: LiveConversation, bot: Bot, computer: Computer): Promise<AgentConnection> {
+    if (live.connection?.alive) return live.connection;
+    live.connection = null;
+    live.sessionId = null;
+    const manifest = this.#deps.providers.get(bot.providerId);
+    this.#deps.providers.assertSupports(manifest, computer.kind);
+    const launch = resolveAgentLaunch(manifest, bot, {
+      ...this.#deps.launchVariables(computer),
+      home: computer.toAgentPath(computer.homePath),
+    });
+    Object.assign(launch.env, this.#deps.credentialsEnv(bot.providerId));
+    const terminals = new ClientTerminals(computer, (terminalId, output) =>
+      live.transcript.terminalOutput(terminalId, output),
+    );
+    const connection = await AgentConnection.start({
+      computer,
+      launch,
+      terminals,
+      initializeTimeoutMs: this.#deps.timeouts.initializeMs,
+      clientVersion: this.#deps.clientVersion,
+      log: this.#deps.log,
+      handlers: {
+        onActivity: () => {
+          if (live.run && !live.run.finished) this.#armInactivity(live, live.run);
+        },
+        onUpdate: (notification) => this.#onUpdate(live, notification),
+        requestPermission: (request, signal) => this.#requestPermission(live, bot, request, signal),
+        readTextFile: async (request) => {
+          const path = computer.fromAgentPath(request.path);
+          const read = await computer.files.read(path, { maxBytes: 50 * 1024 * 1024 });
+          let content = Buffer.from(read.data).toString('utf8');
+          if (request.line !== undefined && request.line !== null) {
+            const lines = content.split('\n');
+            const start = Math.max(0, request.line - 1);
+            const end = request.limit !== undefined && request.limit !== null ? start + request.limit : undefined;
+            content = lines.slice(start, end).join('\n');
+          } else if (request.limit !== undefined && request.limit !== null) {
+            content = content.split('\n').slice(0, request.limit).join('\n');
+          }
+          return { content };
+        },
+        writeTextFile: async (request) => {
+          await computer.files.write(computer.fromAgentPath(request.path), request.content);
+          return {};
+        },
+      },
+    });
+    live.connection = connection;
+    void connection.ended.then(() => {
+      if (live.connection === connection) {
+        live.connection = null;
+        live.sessionId = null;
+      }
+    });
+    return connection;
+  }
+
+  async #ensureSession(
+    live: LiveConversation,
+    connection: AgentConnection,
+    bot: Bot,
+    computer: Computer,
+  ): Promise<{ sessionId: string; prefix: string | null }> {
+    if (live.sessionId !== null) return { sessionId: live.sessionId, prefix: null };
+    const { store } = this.#deps;
+    const manifest = this.#deps.providers.get(bot.providerId);
+    const conversation = this.#conversation(live.conversationId);
+    const caps = connection.capabilities;
+    const cwd = computer.toAgentPath(computer.homePath);
+    const instructions = buildInstructions(bot, computer);
+    const useSystemPrompt =
+      manifest.instructions.kind === 'system-prompt' && caps.sessionCapabilities?.systemPrompt != null;
+    const systemPrompt: Pick<acp.NewSessionRequest, 'systemPrompt'> = useSystemPrompt
+      ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: instructions }] } }
+      : {};
+    if (manifest.instructions.kind === 'file') {
+      await computer.files.write(`${computer.homePath.replace(/\/$/, '')}/${manifest.instructions.fileName}`, instructions);
+    }
+    const prefixParts: string[] = [];
+    if (!useSystemPrompt && manifest.instructions.kind !== 'file') prefixParts.push(instructions);
+
+    let sessionId: string | null = null;
+    let configOptions: acp.SessionConfigOption[] | null | undefined;
+    if (conversation.agentSessionId !== null && caps.loadSession === true) {
+      live.replaying = true;
+      try {
+        const loaded = await withTimeout(
+          connection.agent.request(acp.methods.agent.session.load, {
+            sessionId: conversation.agentSessionId,
+            cwd,
+            mcpServers: [],
+            ...systemPrompt,
+          } satisfies acp.LoadSessionRequest),
+          this.#deps.timeouts.sessionMs,
+          () => new KozmoError('AGENT_TIMEOUT'),
+        );
+        sessionId = conversation.agentSessionId;
+        configOptions = loaded.configOptions;
+      } catch (error) {
+        this.#deps.log(`session/load failed, starting a new session: ${describeError(error)}`);
+      } finally {
+        live.replaying = false;
+      }
+    }
+    if (sessionId === null) {
+      const created = await withTimeout(
+        connection.agent.request(acp.methods.agent.session.new, {
+          cwd,
+          mcpServers: [],
+          ...systemPrompt,
+        } satisfies acp.NewSessionRequest),
+        this.#deps.timeouts.sessionMs,
+        () => new KozmoError('AGENT_TIMEOUT'),
+      );
+      sessionId = created.sessionId;
+      configOptions = created.configOptions;
+      const history = historyContext(store, live.conversationId, live.run?.turn.id ?? null);
+      if (history) prefixParts.push(history);
+      const updated: Conversation = { ...conversation, agentSessionId: sessionId, updatedAt: this.#deps.now() };
+      store.updateConversation(updated);
+      this.#deps.events.emit('conversation.changed', { conversation: updated });
+    }
+    live.sessionId = sessionId;
+    await this.#applyModel(connection, sessionId, bot, configOptions ?? null);
+    return { sessionId, prefix: prefixParts.length > 0 ? prefixParts.join('\n\n') : null };
+  }
+
+  async #applyModel(
+    connection: AgentConnection,
+    sessionId: string,
+    bot: Bot,
+    options: acp.SessionConfigOption[] | null,
+  ): Promise<void> {
+    if (bot.model === null || !options) return;
+    const manifest = this.#deps.providers.get(bot.providerId);
+    if (manifest.modelSelection.kind !== 'session-config') return;
+    const option = options.find((o) => o.category === 'model' && o.type === 'select');
+    if (!option || option.type !== 'select' || option.currentValue === bot.model) return;
+    const values = option.options.flatMap((o) => ('group' in o ? o.options : [o])).map((o) => o.value);
+    if (!values.includes(bot.model)) return;
+    try {
+      await connection.agent.request(acp.methods.agent.session.setConfigOption, {
+        sessionId,
+        configId: option.id,
+        value: bot.model,
+      });
+    } catch (error) {
+      this.#deps.log(`Could not select model ${bot.model}: ${describeError(error)}`);
+    }
+  }
+
+  #onUpdate(live: LiveConversation, notification: acp.SessionNotification): void {
+    if (live.replaying || notification.sessionId !== live.sessionId) return;
+    const run = live.run;
+    if (!run || run.finished) return; // Updates after the turn ended are not part of any turn.
+    const effects = live.transcript.apply(notification.update);
+    if (effects.usage) {
+      run.turn = { ...run.turn, usage: effects.usage };
+    }
+    if (effects.title) {
+      const conversation = this.#deps.store.getConversation(live.conversationId);
+      if (conversation && !conversation.titleIsCustom) {
+        const updated = { ...conversation, title: effects.title, titleIsCustom: true };
+        this.#deps.store.updateConversation(updated);
+        this.#deps.events.emit('conversation.changed', { conversation: updated });
+      }
+    }
+  }
+
+  // --- Approvals -------------------------------------------------------------------------------
+
+  async #requestPermission(
+    live: LiveConversation,
+    bot: Bot,
+    request: acp.RequestPermissionRequest,
+    signal: AbortSignal,
+  ): Promise<acp.RequestPermissionResponse> {
+    const run = live.run;
+    if (!run || run.finished || run.cancelRequested) return { outcome: { outcome: 'cancelled' } };
+    const known = live.transcript.toolCall(request.toolCall.toolCallId);
+    const kind = request.toolCall.kind ? mapToolKind(request.toolCall.kind) : (known?.kind ?? 'other');
+    const current = this.#bot(bot.id); // Autonomy may have changed since the turn started.
+    if (!needsApproval(current.autonomy, kind)) {
+      const option = automaticAllowOption(request.options);
+      if (option) return { outcome: { outcome: 'selected', optionId: option.optionId } };
+    }
+
+    const approvalId = this.#deps.newId();
+    const title = request.toolCall.title ?? known?.title ?? 'The bot wants to use a tool';
+    const options = request.options.map((o) => ({ id: o.optionId, label: o.name, kind: mapPermissionKind(o.kind) }));
+    const item = live.transcript.approvalRequest({
+      approvalId,
+      toolCallId: request.toolCall.toolCallId,
+      title,
+      toolKind: kind,
+      options,
+    });
+    const approval: Approval = {
+      id: approvalId,
+      conversationId: live.conversationId,
+      botId: bot.id,
+      turnId: run.turn.id,
+      itemId: item.id,
+      toolCallId: request.toolCall.toolCallId,
+      title,
+      toolKind: kind,
+      options,
+      state: 'pending',
+      chosenOptionId: null,
+      createdAt: this.#deps.now(),
+      decidedAt: null,
+    };
+    this.#deps.store.saveApproval(approval);
+    const response = new Promise<acp.RequestPermissionResponse>((resolve) => {
+      run.approvals.set(approvalId, { approval, item, resolve });
+    });
+    signal.addEventListener(
+      'abort',
+      () => {
+        // The agent withdrew its question (for example after its own cancel).
+        if (run.approvals.has(approvalId)) this.#closeApproval(live, run, approvalId, null);
+      },
+      { once: true },
+    );
+    this.#disarmInactivity(run);
+    this.#setTurnState(live, run, 'waiting-approval');
+    this.#updateActivity(bot.id);
+    return response;
+  }
+
+  /** Answers a pending approval. */
+  respond(approvalId: string, optionId: string): Approval {
+    for (const live of this.#live.values()) {
+      const run = live.run;
+      const pending = run?.approvals.get(approvalId);
+      if (!run || !pending) continue;
+      if (!pending.approval.options.some((o) => o.id === optionId)) {
+        throw new KozmoError('VALIDATION', 'That is not one of the choices.');
+      }
+      return this.#closeApproval(live, run, approvalId, optionId);
+    }
+    throw new KozmoError('APPROVAL_CLOSED');
+  }
+
+  /** Resolves an approval with an option, or withdraws it (`optionId` null). */
+  #closeApproval(live: LiveConversation, run: TurnRun, approvalId: string, optionId: string | null): Approval {
+    const pending = run.approvals.get(approvalId);
+    if (!pending) throw new KozmoError('APPROVAL_CLOSED');
+    run.approvals.delete(approvalId);
+    const approval: Approval = {
+      ...pending.approval,
+      state: optionId === null ? 'cancelled' : 'answered',
+      chosenOptionId: optionId,
+      decidedAt: this.#deps.now(),
+    };
+    this.#deps.store.saveApproval(approval);
+    live.transcript.updateApproval(pending.item, approval.state, optionId);
+    pending.resolve(
+      optionId === null ? { outcome: { outcome: 'cancelled' } } : { outcome: { outcome: 'selected', optionId } },
+    );
+    if (!run.finished && run.approvals.size === 0) {
+      this.#setTurnState(live, run, 'running');
+      this.#armInactivity(live, run);
+    }
+    this.#updateActivity(run.botId);
+    return approval;
+  }
+
+  // --- Cancel ----------------------------------------------------------------------------------
+
+  /**
+   * Cancels the running turn: withdraws approvals, sends `session/cancel`, and kills the agent
+   * if the turn has not ended after the grace period.
+   */
+  async cancel(conversationId: string): Promise<void> {
+    const live = this.#live.get(conversationId);
+    const run = live?.run;
+    if (!live || !run || run.finished) throw new KozmoError('NO_TURN_IN_PROGRESS');
+    if (run.cancelRequested) return;
+    run.cancelRequested = true;
+    for (const approvalId of [...run.approvals.keys()]) this.#closeApproval(live, run, approvalId, null);
+
+    const connection = live.connection;
+    if (run.turn.state === 'queued' || !connection || live.sessionId === null) {
+      // Nothing was sent to the agent yet: the turn ends now.
+      this.#finish(live, run, 'cancelled', 'cancelled', null);
+      return;
+    }
+    run.cancelTimer = setTimeout(() => {
+      if (run.finished) return;
+      run.killedBecause = 'cancel-timeout';
+      connection.kill();
+    }, this.#deps.timeouts.cancelGraceMs);
+    try {
+      await connection.cancel(live.sessionId);
+    } catch (error) {
+      this.#deps.log(`session/cancel failed: ${describeError(error)}`);
+      run.killedBecause = 'cancel-timeout';
+      connection.kill();
+    }
+  }
+
+  #armInactivity(live: LiveConversation, run: TurnRun): void {
+    this.#disarmInactivity(run);
+    if (run.finished || run.approvals.size > 0) return;
+    run.inactivityTimer = setTimeout(() => {
+      if (run.finished || run.approvals.size > 0) return;
+      run.killedBecause = 'inactivity';
+      if (live.connection) live.connection.kill();
+      else this.#finishAfterEnd(live, run);
+    }, this.#deps.timeouts.inactivityMs);
+  }
+
+  #disarmInactivity(run: TurnRun): void {
+    if (run.inactivityTimer) clearTimeout(run.inactivityTimer);
+    run.inactivityTimer = null;
+  }
+
+  // --- Turn state ------------------------------------------------------------------------------
+
+  #setTurnState(live: LiveConversation, run: TurnRun, state: TurnState): void {
+    if (run.finished || run.turn.state === state) return;
+    run.turn = { ...run.turn, state };
+    this.#deps.batcher.flush(live.conversationId);
+    this.#deps.store.saveTurn(run.turn);
+    this.#deps.events.emit('turn.changed', { turn: run.turn });
+  }
+
+  #finish(
+    live: LiveConversation,
+    run: TurnRun,
+    state: TurnState,
+    stopReason: StopReason,
+    error: UserError | null,
+  ): void {
+    if (run.finished) return;
+    if (!isTurnFinished(state)) throw new Error(`Not a terminal state: ${state}`);
+    run.finished = true;
+    if (run.cancelTimer) clearTimeout(run.cancelTimer);
+    this.#disarmInactivity(run);
+    for (const approvalId of [...run.approvals.keys()]) this.#closeApproval(live, run, approvalId, null);
+    live.transcript.settleOpenToolCalls();
+    if (error && state === 'failed') live.transcript.notice('error', error.message, error.code);
+    this.#deps.batcher.flush(live.conversationId);
+    const now = this.#deps.now();
+    run.turn = { ...run.turn, state, stopReason, error, endedAt: now };
+    this.#deps.store.saveTurn(run.turn);
+    this.#deps.events.emit('turn.changed', { turn: run.turn });
+    const conversation = this.#deps.store.getConversation(live.conversationId);
+    if (conversation) {
+      const updated = { ...conversation, updatedAt: now };
+      this.#deps.store.updateConversation(updated);
+      this.#deps.events.emit('conversation.changed', { conversation: updated });
+    }
+    this.#updateActivity(run.botId);
+  }
+
+  // --- Activity --------------------------------------------------------------------------------
+
+  #activityOf(botId: string): BotActivity {
+    let state: BotActivityState = 'idle';
+    let conversationId: string | null = null;
+    for (const live of this.#live.values()) {
+      const run = live.run;
+      if (!run || run.finished || run.botId !== botId) continue;
+      if (run.approvals.size > 0) {
+        state = 'waiting';
+        conversationId = live.conversationId;
+        break;
+      }
+      state = 'working';
+      conversationId = live.conversationId;
+    }
+    return { botId, state, conversationId };
+  }
+
+  #updateActivity(botId: string): void {
+    const activity = this.#activityOf(botId);
+    if (this.#activity.get(botId) === activity.state) return;
+    this.#activity.set(botId, activity.state);
+    this.#deps.events.emit('bot.activity', { activity });
+  }
+
+  // --- Lifecycle -------------------------------------------------------------------------------
+
+  /** Ends the agents of a conversation (deleted, archived, or its bot changed provider). */
+  async closeConversation(conversationId: string): Promise<void> {
+    const live = this.#live.get(conversationId);
+    if (!live) return;
+    if (live.run && !live.run.finished) {
+      live.run.killedBecause = 'shutdown';
+      live.run.cancelRequested = true;
+    }
+    const connection = live.connection;
+    connection?.kill();
+    if (connection) await connection.ended;
+    if (live.run && !live.run.finished) this.#finish(live, live.run, 'cancelled', 'cancelled', null);
+    this.#live.delete(conversationId);
+  }
+
+  async closeBot(botId: string): Promise<void> {
+    const ids = [...this.#live.values()]
+      .filter((live) => this.#deps.store.getConversation(live.conversationId)?.botId === botId || live.run?.botId === botId)
+      .map((live) => live.conversationId);
+    await Promise.all(ids.map((id) => this.closeConversation(id)));
+  }
+
+  /** Stops every agent; open turns end as cancelled. Used when the app quits. */
+  async shutdown(): Promise<void> {
+    this.#shuttingDown = true;
+    const lives = [...this.#live.values()];
+    for (const live of lives) {
+      if (live.run && !live.run.finished) {
+        live.run.killedBecause = 'shutdown';
+        live.run.cancelRequested = true;
+      }
+      live.connection?.kill();
+    }
+    await Promise.allSettled(lives.map((live) => live.connection?.ended));
+    for (const live of lives) {
+      if (live.run && !live.run.finished) {
+        this.#finish(live, live.run, 'cancelled', 'cancelled', new KozmoError('APP_CLOSING').toUserError());
+      }
+    }
+    this.#deps.batcher.flushAll();
+  }
+
+  // --- Helpers ---------------------------------------------------------------------------------
+
+  #transcriptFor(conversationId: string): Transcript {
+    return new Transcript({
+      conversationId,
+      nextSeq: this.#deps.store.nextSeq(conversationId),
+      batcher: this.#deps.batcher,
+      newId: this.#deps.newId,
+      now: this.#deps.now,
+    });
+  }
+
+  #liveFor(conversationId: string): LiveConversation {
+    let live = this.#live.get(conversationId);
+    if (!live) {
+      live = {
+        conversationId,
+        transcript: this.#transcriptFor(conversationId),
+        connection: null,
+        sessionId: null,
+        replaying: false,
+        run: null,
+      };
+      this.#live.set(conversationId, live);
+    }
+    return live;
+  }
+
+  #conversation(id: string): Conversation {
+    const conversation = this.#deps.store.getConversation(id);
+    if (!conversation) throw new KozmoError('NOT_FOUND');
+    return conversation;
+  }
+
+  #bot(id: string): Bot {
+    const bot = this.#deps.store.getBot(id);
+    if (!bot) throw new KozmoError('NOT_FOUND');
+    return bot;
+  }
+}
+
+/** A conversation title from the first message: its first line, shortened. */
+export function titleFromMessage(text: string): string {
+  const line = text.trim().split('\n')[0]?.trim() ?? '';
+  if (line.length === 0) return 'New conversation';
+  return line.length > 60 ? `${line.slice(0, 57).trimEnd()}…` : line;
+}
+
+/** The standing brief given to a bot's agent. */
+export function buildInstructions(bot: Bot, computer: Computer): string {
+  const memory = computer.toAgentPath(`${computer.homePath.replace(/\/$/, '')}/MEMORY.md`);
+  const who = bot.role ? `You are ${bot.name}, ${bot.role}.` : `You are ${bot.name}.`;
+  const parts = [who];
+  if (bot.instructions.trim()) parts.push(bot.instructions.trim());
+  parts.push(
+    `Your memory is the file ${memory}. Read it at the start of a conversation and keep it up to date with what you learn that will matter later.`,
+  );
+  return parts.join('\n\n');
+}
+
+/** Earlier messages, given as context to a new session when the agent cannot load the old one. */
+function historyContext(store: Store, conversationId: string, currentTurnId: string | null): string | null {
+  const { items } = store.listItems(conversationId, null, 400);
+  const messages = items.filter(
+    (i): i is Extract<Item, { type: 'user-message' | 'bot-message' }> =>
+      (i.type === 'user-message' || i.type === 'bot-message') && i.turnId !== currentTurnId,
+  );
+  if (messages.length === 0) return null;
+  const lines: string[] = [];
+  let total = 0;
+  for (const message of messages.slice(-LOAD_HISTORY_MESSAGES).reverse()) {
+    const text = message.text.length > 2000 ? `${message.text.slice(0, 2000)}…` : message.text;
+    const line = `${message.type === 'user-message' ? 'Person' : 'You'}: ${text}`;
+    if (total + line.length > LOAD_HISTORY_CHARS) break;
+    lines.unshift(line);
+    total += line.length;
+  }
+  return `Earlier in this conversation (for context; do not answer it again):\n\n${lines.join('\n\n')}`;
+}
+
+function agentErrorToUserError(error: unknown): UserError {
+  if (error instanceof acp.RequestError) {
+    const code: ErrorCode = error.code === -32000 ? 'NOT_SIGNED_IN' : error.code === -32700 || error.code === -32600 ? 'AGENT_PROTOCOL' : 'AGENT_ERROR';
+    return new KozmoError(code).toUserError();
+  }
+  if (error instanceof KozmoError) return error.toUserError();
+  return new KozmoError('AGENT_PROTOCOL').toUserError();
+}

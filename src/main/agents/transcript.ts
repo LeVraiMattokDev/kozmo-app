@@ -1,0 +1,410 @@
+import type * as acp from '@agentclientprotocol/sdk';
+import type {
+  ApprovalOption,
+  ApprovalRequestItem,
+  ApprovalState,
+  Diff,
+  Item,
+  NoticeItem,
+  PlanEntry,
+  PlanItem,
+  ToolCallItem,
+  ToolKind,
+  ToolStatus,
+  Usage,
+  UserMessageItem,
+} from '../../shared/model';
+import type { ItemBatcher } from './batcher';
+
+/** Largest stored size of one text field of a tool call (output, terminal output, diff side). */
+export const MAX_TOOL_FIELD_CHARS = 64 * 1024;
+
+export interface TranscriptDeps {
+  conversationId: string;
+  /** The next free `seq` in the conversation. */
+  nextSeq: number;
+  batcher: ItemBatcher;
+  newId: () => string;
+  now: () => number;
+}
+
+/** What an update means beyond the transcript. */
+export interface UpdateEffects {
+  usage?: Usage;
+  title?: string;
+}
+
+function clipHead(text: string): { text: string; clipped: boolean } {
+  if (text.length <= MAX_TOOL_FIELD_CHARS) return { text, clipped: false };
+  return { text: `${text.slice(0, MAX_TOOL_FIELD_CHARS)}\n…`, clipped: true };
+}
+
+function clipTail(text: string): { text: string; clipped: boolean } {
+  if (text.length <= MAX_TOOL_FIELD_CHARS) return { text, clipped: false };
+  return { text: `…\n${text.slice(text.length - MAX_TOOL_FIELD_CHARS)}`, clipped: true };
+}
+
+/** Renders one ACP content block as Markdown-safe text. */
+export function contentBlockToText(block: acp.ContentBlock): string {
+  switch (block.type) {
+    case 'text':
+      return block.text;
+    case 'image':
+      return '[image]';
+    case 'audio':
+      return '[audio]';
+    case 'resource_link':
+      return `[${block.title ?? block.name}](${block.uri})`;
+    case 'resource':
+      return 'text' in block.resource ? block.resource.text : `[${block.resource.uri}]`;
+  }
+}
+
+export function mapToolKind(kind: acp.ToolKind | null | undefined): ToolKind {
+  if (!kind) return 'other';
+  return kind === 'switch_mode' ? 'switch-mode' : kind;
+}
+
+export function mapToolStatus(status: acp.ToolCallStatus | null | undefined): ToolStatus {
+  switch (status) {
+    case 'in_progress':
+      return 'running';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    default:
+      return 'pending';
+  }
+}
+
+export function mapPermissionKind(kind: acp.PermissionOptionKind): ApprovalOption['kind'] {
+  switch (kind) {
+    case 'allow_once':
+      return 'allow-once';
+    case 'allow_always':
+      return 'allow-always';
+    case 'reject_once':
+      return 'deny-once';
+    case 'reject_always':
+      return 'deny-always';
+  }
+}
+
+/** A one-line summary of a tool's input: the command, the path, or compact JSON. */
+export function summarizeInput(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'string') return raw.slice(0, 1000);
+  if (typeof raw === 'object') {
+    const record = raw as Record<string, unknown>;
+    const command = record['command'] ?? record['cmd'];
+    if (typeof command === 'string') return command.slice(0, 1000);
+    if (Array.isArray(command)) return command.map(String).join(' ').slice(0, 1000);
+    for (const key of ['path', 'file_path', 'filePath', 'url', 'query', 'pattern']) {
+      const value = record[key];
+      if (typeof value === 'string') return value.slice(0, 1000);
+    }
+  }
+  try {
+    return JSON.stringify(raw).slice(0, 1000);
+  } catch {
+    return null;
+  }
+}
+
+function rawOutputText(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'string') return raw;
+  try {
+    return JSON.stringify(raw, null, 2);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds a conversation's transcript from what happens in a turn: the person's message, ACP
+ * session updates, approvals and notices. Holds the current turn's items in memory so updates
+ * can be applied, and sends every change through the batcher (which persists and delivers).
+ */
+export class Transcript {
+  readonly #deps: TranscriptDeps;
+  #nextSeq: number;
+  #turnId: string | null = null;
+  /** The id of the most recently created item, to know when a text run is interrupted. */
+  #lastItemId: string | null = null;
+  #text: { item: Extract<Item, { type: 'bot-message' | 'thought' }>; messageId: string | null } | null =
+    null;
+  readonly #tools = new Map<string, ToolCallItem>();
+  readonly #terminals = new Map<string, Set<string>>();
+  #plan: PlanItem | null = null;
+  #compaction: NoticeItem | null = null;
+
+  constructor(deps: TranscriptDeps) {
+    this.#deps = deps;
+    this.#nextSeq = deps.nextSeq;
+  }
+
+  get conversationId(): string {
+    return this.#deps.conversationId;
+  }
+
+  beginTurn(turnId: string): void {
+    this.#turnId = turnId;
+    this.#text = null;
+    this.#tools.clear();
+    this.#terminals.clear();
+    this.#plan = null;
+    this.#compaction = null;
+  }
+
+  #requireTurn(): string {
+    if (this.#turnId === null) throw new Error('No turn has begun');
+    return this.#turnId;
+  }
+
+  #base(): { id: string; conversationId: string; turnId: string; seq: number; createdAt: number } {
+    const id = this.#deps.newId();
+    this.#lastItemId = id;
+    return {
+      id,
+      conversationId: this.#deps.conversationId,
+      turnId: this.#requireTurn(),
+      seq: this.#nextSeq++,
+      createdAt: this.#deps.now(),
+    };
+  }
+
+  #emit(item: Item): void {
+    this.#deps.batcher.upsert(item);
+  }
+
+  userMessage(text: string): UserMessageItem {
+    const item: UserMessageItem = { ...this.#base(), type: 'user-message', text };
+    this.#emit(item);
+    return item;
+  }
+
+  notice(level: NoticeItem['level'], message: string, code: string | null = null): NoticeItem {
+    const item: NoticeItem = { ...this.#base(), type: 'notice', level, code, message };
+    this.#emit(item);
+    return item;
+  }
+
+  approvalRequest(fields: {
+    approvalId: string;
+    toolCallId: string | null;
+    title: string;
+    toolKind: ToolKind;
+    options: ApprovalOption[];
+  }): ApprovalRequestItem {
+    const item: ApprovalRequestItem = {
+      ...this.#base(),
+      type: 'approval-request',
+      ...fields,
+      state: 'pending',
+      chosenOptionId: null,
+    };
+    this.#emit(item);
+    return item;
+  }
+
+  updateApproval(item: ApprovalRequestItem, state: ApprovalState, chosenOptionId: string | null): ApprovalRequestItem {
+    const next: ApprovalRequestItem = { ...item, state, chosenOptionId };
+    this.#emit(next);
+    return next;
+  }
+
+  /** The tool call item for an agent tool call id in the current turn. */
+  toolCall(toolCallId: string): ToolCallItem | undefined {
+    return this.#tools.get(toolCallId);
+  }
+
+  #appendText(type: 'bot-message' | 'thought', text: string, messageId: string | null): void {
+    if (text === '') return;
+    const current = this.#text;
+    if (
+      current &&
+      current.item.type === type &&
+      current.item.id === this.#lastItemId &&
+      (messageId === null || current.messageId === null || current.messageId === messageId)
+    ) {
+      const item = { ...current.item, text: current.item.text + text };
+      this.#text = { item, messageId: current.messageId ?? messageId };
+      this.#deps.batcher.append(item, text);
+      return;
+    }
+    const item = { ...this.#base(), type, text };
+    this.#text = { item, messageId };
+    this.#emit(item);
+  }
+
+  #upsertTool(update: acp.ToolCall | acp.ToolCallUpdate, isNew: boolean): void {
+    const existing = this.#tools.get(update.toolCallId);
+    let item: ToolCallItem =
+      existing ??
+      ({
+        ...this.#base(),
+        type: 'tool-call',
+        toolCallId: update.toolCallId,
+        kind: 'other',
+        title: '',
+        status: 'pending',
+        input: null,
+        output: null,
+        diffs: [],
+        terminalOutput: null,
+        locations: [],
+        truncated: false,
+      } satisfies ToolCallItem);
+    if (isNew || update.kind !== undefined) {
+      if (update.kind !== null) item = { ...item, kind: mapToolKind(update.kind) };
+    }
+    if (update.title !== undefined && update.title !== null) item = { ...item, title: update.title };
+    if (update.status !== undefined && update.status !== null) {
+      item = { ...item, status: mapToolStatus(update.status) };
+    }
+    if (update.rawInput !== undefined) item = { ...item, input: summarizeInput(update.rawInput) };
+    if (update.locations) {
+      item = {
+        ...item,
+        locations: update.locations.map((l) => ({ path: l.path, line: l.line ?? null })),
+      };
+      if (item.input === null && update.locations[0]) item = { ...item, input: update.locations[0].path };
+    }
+    if (update.content) {
+      const texts: string[] = [];
+      const diffs: Diff[] = [];
+      let truncated = item.truncated;
+      for (const content of update.content) {
+        if (content.type === 'content') {
+          texts.push(contentBlockToText(content.content));
+        } else if (content.type === 'diff') {
+          const oldText = content.oldText === undefined || content.oldText === null ? null : clipHead(content.oldText);
+          const newText = clipHead(content.newText);
+          diffs.push({
+            path: content.path,
+            oldText: oldText?.text ?? null,
+            newText: newText.text,
+            truncated: (oldText?.clipped ?? false) || newText.clipped,
+          });
+        } else {
+          let ids = this.#terminals.get(content.terminalId);
+          if (!ids) {
+            ids = new Set();
+            this.#terminals.set(content.terminalId, ids);
+          }
+          ids.add(update.toolCallId);
+        }
+      }
+      const output = clipHead(texts.join('\n'));
+      truncated ||= output.clipped;
+      item = { ...item, output: texts.length > 0 ? output.text : item.output, diffs, truncated };
+    }
+    if (update.rawOutput !== undefined && item.output === null) {
+      const raw = rawOutputText(update.rawOutput);
+      if (raw !== null) {
+        const output = clipHead(raw);
+        item = { ...item, output: output.text, truncated: item.truncated || output.clipped };
+      }
+    }
+    if (item.title === '') item = { ...item, title: 'Tool call' };
+    this.#tools.set(update.toolCallId, item);
+    this.#emit(item);
+  }
+
+  /** Live output of a client terminal: shown on every tool call that embeds it. */
+  terminalOutput(terminalId: string, output: string): void {
+    const toolCallIds = this.#terminals.get(terminalId);
+    if (!toolCallIds) return;
+    const clipped = clipTail(output);
+    for (const toolCallId of toolCallIds) {
+      const item = this.#tools.get(toolCallId);
+      if (!item || item.terminalOutput === clipped.text) continue;
+      const next: ToolCallItem = {
+        ...item,
+        terminalOutput: clipped.text,
+        truncated: item.truncated || clipped.clipped,
+      };
+      this.#tools.set(toolCallId, next);
+      this.#emit(next);
+    }
+  }
+
+  /** Applies one ACP `session/update`. Updates Kozmo does not show are ignored. */
+  apply(update: acp.SessionUpdate): UpdateEffects {
+    switch (update.sessionUpdate) {
+      case 'agent_message_chunk':
+        this.#appendText('bot-message', contentBlockToText(update.content), update.messageId ?? null);
+        return {};
+      case 'agent_thought_chunk':
+        this.#appendText('thought', contentBlockToText(update.content), update.messageId ?? null);
+        return {};
+      case 'user_message_chunk':
+        // Kozmo records the person's message itself; echoes are ignored.
+        return {};
+      case 'tool_call':
+        this.#upsertTool(update, !this.#tools.has(update.toolCallId));
+        return {};
+      case 'tool_call_update':
+        this.#upsertTool(update, !this.#tools.has(update.toolCallId));
+        return {};
+      case 'plan': {
+        const entries: PlanEntry[] = update.entries.map((e) => ({
+          content: e.content,
+          priority: e.priority,
+          status: e.status === 'in_progress' ? 'in-progress' : e.status,
+        }));
+        this.#plan = this.#plan ? { ...this.#plan, entries } : { ...this.#base(), type: 'plan', entries };
+        this.#emit(this.#plan);
+        return {};
+      }
+      case 'usage_update':
+        return {
+          usage: {
+            contextUsed: Math.max(0, Math.round(update.used)),
+            contextSize: Math.max(0, Math.round(update.size)),
+            costAmount: update.cost ? Math.max(0, update.cost.amount) : null,
+            costCurrency: update.cost?.currency ?? null,
+          },
+        };
+      case 'session_info_update':
+        return update.title ? { title: update.title.slice(0, 200) } : {};
+      case 'notice': {
+        const level = update.severity === 'error' ? 'error' : update.severity === 'warning' ? 'warning' : 'info';
+        const message = update.description ? `${update.title}: ${update.description}` : update.title;
+        this.notice(level, message.slice(0, 2000));
+        return {};
+      }
+      case 'compaction_update': {
+        const message =
+          update.status === 'in_progress'
+            ? 'Summarising the conversation to make room…'
+            : update.status === 'completed'
+              ? 'Summarised the conversation to make room.'
+              : 'Could not summarise the conversation.';
+        const level = update.status === 'failed' ? 'warning' : 'info';
+        this.#compaction = this.#compaction
+          ? { ...this.#compaction, message, level }
+          : { ...this.#base(), type: 'notice', level, code: null, message };
+        this.#emit(this.#compaction);
+        return {};
+      }
+      default:
+        // available_commands_update, current_mode_update, config_option_update,
+        // compaction_summary_chunk and future kinds have no place in the transcript.
+        return {};
+    }
+  }
+
+  /** Marks tool calls still pending or running as failed, so nothing spins after a turn ends. */
+  settleOpenToolCalls(): void {
+    for (const [id, item] of this.#tools) {
+      if (item.status === 'pending' || item.status === 'running') {
+        const next: ToolCallItem = { ...item, status: 'failed' };
+        this.#tools.set(id, next);
+        this.#emit(next);
+      }
+    }
+  }
+}
