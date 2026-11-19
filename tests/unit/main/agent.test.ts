@@ -462,6 +462,39 @@ describe('ACP client against the fake agent', () => {
     expect(items.at(-1)).toMatchObject({ type: 'notice', code: 'APP_CLOSING' });
   });
 
+  it('keeps what a hostile agent sends within what storage can read back, even after a crash', async () => {
+    const t = setup();
+    const { conversationId } = await createFakeBot(t);
+    const { turn } = await t.call('conversations.send', { conversationId, text: 'oversize' });
+    await t.events.waitFor(
+      () => lastTurn(t, conversationId)?.state === 'waiting-approval',
+      10_000,
+      'approval',
+    );
+    // What a crash right now would leave behind must be readable at the next start.
+    const store = new Store(Database.open(path.join(t.dataDir, 'kozmo.db')));
+    try {
+      expect(store.listUnfinishedTurns().map((x) => x.id)).toEqual([turn.id]);
+      const [pending] = store.listPendingApprovals();
+      expect(pending?.options.map((o) => o.id)).toEqual(['allow']);
+    } finally {
+      store.db.close();
+    }
+    const [approval] = await t.call('approvals.list', {});
+    expect(must(approval).title.length).toBeLessThanOrEqual(2000);
+    await t.call('approvals.respond', { approvalId: must(approval).id, optionId: 'allow' });
+    expect((await waitForTurnEnd(t, conversationId, turn.id)).state).toBe('completed');
+    const turns = await t.call('conversations.turns', { conversationId });
+    expect(turns.at(-1)?.usage?.costCurrency?.length).toBeLessThanOrEqual(10);
+    const { items } = await t.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 100,
+    });
+    const tool = items.find((i): i is ToolCallItem => i.type === 'tool-call');
+    expect(must(tool).title.length).toBeLessThanOrEqual(2000);
+  });
+
   it('cancels running turns and stops agents on shutdown', async () => {
     const t = setup();
     const { conversationId } = await createFakeBot(t);

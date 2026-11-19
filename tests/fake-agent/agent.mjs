@@ -22,6 +22,7 @@
 //   system                                   repeats the system prompt it was given
 //   title                                    renames the session
 //   notice                                   sends a notice
+//   oversize                                 sends values beyond every limit Kozmo stores
 //   anything else                            echoes the prompt
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -558,6 +559,27 @@ async function runPrompt(session, prompt) {
       });
       await streamReply('Sent a notice.');
       return finish();
+    case 'oversize': {
+      // A hostile agent: usage, titles and permission options far beyond what Kozmo keeps.
+      update(session, {
+        sessionUpdate: 'usage_update',
+        used: 1e20,
+        size: 1e20,
+        cost: { amount: 1, currency: 'C'.repeat(50) },
+      });
+      const title = 'T'.repeat(5000);
+      toolCall(session, 'oversize-1', { title, kind: 'execute', status: 'pending' });
+      const response = await request('session/request_permission', {
+        sessionId: session.id,
+        toolCall: { toolCallId: 'oversize-1', title, kind: 'execute' },
+        options: [
+          { optionId: 'o'.repeat(300), name: 'L'.repeat(300), kind: 'allow_once' },
+          { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
+        ],
+      });
+      await streamReply(`Outcome: ${response.outcome.outcome}.`);
+      return finish();
+    }
     case 'model':
       await streamReply(`Model: ${session.model}`);
       return finish();

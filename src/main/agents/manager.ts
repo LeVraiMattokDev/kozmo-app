@@ -37,7 +37,7 @@ import type { ItemBatcher } from './batcher';
 import { AgentConnection, withTimeout } from './connection';
 import { automaticAllowOption, needsApproval } from './permissions';
 import { ClientTerminals } from './terminals';
-import { Transcript, mapPermissionKind, mapToolKind } from './transcript';
+import { MAX_TITLE_CHARS, Transcript, mapPermissionKind, mapToolKind } from './transcript';
 
 export interface AgentTimeouts {
   /** How long the agent may take to answer `initialize`. */
@@ -709,12 +709,20 @@ export class AgentManager {
     }
 
     const approvalId = this.#deps.newId();
-    const title = request.toolCall.title ?? known?.title ?? 'The bot wants to use a tool';
-    const options = request.options.map((o) => ({
-      id: o.optionId,
-      label: o.name,
-      kind: mapPermissionKind(o.kind),
-    }));
+    const title = (request.toolCall.title ?? known?.title ?? 'The bot wants to use a tool').slice(
+      0,
+      MAX_TITLE_CHARS,
+    );
+    // Approvals are read back through their schema (at the next start too): an option the
+    // person could not choose anyway (its id is beyond what `approvals.respond` accepts) is left
+    // out, and labels are shortened.
+    const options = request.options
+      .filter((o) => o.optionId.length > 0 && o.optionId.length <= 200)
+      .map((o) => ({
+        id: o.optionId,
+        label: o.name.slice(0, 200),
+        kind: mapPermissionKind(o.kind),
+      }));
     const item = live.transcript.approvalRequest({
       approvalId,
       toolCallId: request.toolCall.toolCallId,

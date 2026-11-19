@@ -18,6 +18,13 @@ import type { ItemBatcher } from './batcher';
 
 /** Largest stored size of one text field of a tool call (output, terminal output, diff side). */
 export const MAX_TOOL_FIELD_CHARS = 64 * 1024;
+/** Longest title Kozmo keeps (the schema's limit for tool calls and approvals). */
+export const MAX_TITLE_CHARS = 2000;
+
+/** A count the agent reported, as a safe non-negative integer (storage rejects anything else). */
+function safeCount(value: number): number {
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.round(value)));
+}
 
 export interface TranscriptDeps {
   conversationId: string;
@@ -267,7 +274,7 @@ export class Transcript {
       if (update.kind !== null) item = { ...item, kind: mapToolKind(update.kind) };
     }
     if (update.title !== undefined && update.title !== null)
-      item = { ...item, title: update.title };
+      item = { ...item, title: update.title.slice(0, MAX_TITLE_CHARS) };
     if (update.status !== undefined && update.status !== null) {
       item = { ...item, status: mapToolStatus(update.status) };
     }
@@ -379,10 +386,11 @@ export class Transcript {
       case 'usage_update':
         return {
           usage: {
-            contextUsed: Math.max(0, Math.round(update.used)),
-            contextSize: Math.max(0, Math.round(update.size)),
+            contextUsed: safeCount(update.used),
+            contextSize: safeCount(update.size),
             costAmount: update.cost ? Math.max(0, update.cost.amount) : null,
-            costCurrency: update.cost?.currency ?? null,
+            // Stored usage is read back through its schema: an agent's value must fit it.
+            costCurrency: update.cost ? update.cost.currency.slice(0, 10) : null,
           },
         };
       case 'session_info_update':
