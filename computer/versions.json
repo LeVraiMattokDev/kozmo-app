@@ -90,10 +90,7 @@
         "claude-agent-acp": "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
         "claude": "native:node_modules/@anthropic-ai/claude-agent-sdk-linux-{arch}/claude"
       },
-      "smoke": [
-        "claude --version",
-        "claude-agent-acp --help"
-      ]
+      "smoke": ["claude --version", "claude-agent-acp --help"]
     },
     {
       "id": "codex",
@@ -106,9 +103,7 @@
         "codex-acp": "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
         "codex": "node_modules/@openai/codex/bin/codex.js"
       },
-      "smoke": [
-        "codex --version"
-      ]
+      "smoke": ["codex --version"]
     },
     {
       "id": "opencode",
@@ -119,9 +114,7 @@
       "bins": {
         "opencode": "native:node_modules/opencode-linux-{arch}/bin/opencode"
       },
-      "smoke": [
-        "opencode --version"
-      ]
+      "smoke": ["opencode --version"]
     },
     {
       "id": "pi",
@@ -134,9 +127,7 @@
         "pi": "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
         "pi-acp": "node_modules/pi-acp/dist/index.js"
       },
-      "smoke": [
-        "pi --version"
-      ]
+      "smoke": ["pi --version"]
     },
     {
       "id": "gemini",
@@ -147,9 +138,7 @@
       "bins": {
         "gemini": "node_modules/@google/gemini-cli/bundle/gemini.js"
       },
-      "smoke": [
-        "gemini --version"
-      ],
+      "smoke": ["gemini --version"],
       "links": {
         "node_modules/@google/gemini-cli/bundle/vendor/ripgrep/rg-linux-{arch}": "bin/rg"
       },
