@@ -65,6 +65,29 @@ const providers: ProviderInfo[] = [
     needsAgentCommand: false,
     available: true,
     unavailableReason: null,
+    autonomyLevels: {
+      container: ['ask', 'auto-edit', 'full'],
+      local: ['ask', 'auto-edit', 'full'],
+    },
+    connectionMethods: [
+      {
+        method: 'subscription',
+        label: 'Claude Pro or Max subscription',
+        instructions: 'Open the link, sign in, then paste the code into the terminal.',
+        unlocks: 'Claude Pro, Max',
+        computerKinds: ['container'],
+      },
+      {
+        method: 'api-key',
+        label: 'Anthropic API key',
+        instructions: 'Paste a key from the Anthropic Console.',
+        unlocks: null,
+        computerKinds: ['container', 'local'],
+      },
+    ],
+    local: { found: false, programs: ['claude-agent-acp'], installHint: 'Install it with npm.' },
+    worksWithoutSignIn: false,
+    verifiedVersion: '0.0.0-mock',
   },
   {
     id: 'custom',
@@ -80,6 +103,14 @@ const providers: ProviderInfo[] = [
     needsAgentCommand: true,
     available: true,
     unavailableReason: null,
+    autonomyLevels: {
+      container: ['ask', 'auto-edit', 'full'],
+      local: ['ask', 'auto-edit', 'full'],
+    },
+    connectionMethods: [],
+    local: null,
+    worksWithoutSignIn: true,
+    verifiedVersion: null,
   },
 ];
 
@@ -139,6 +170,8 @@ export class MockBackend {
         detail: null,
         error: null,
         checkedAt: null,
+        verified: false,
+        verifiedAt: null,
       });
     }
     if (options.seed ?? true) this.#seed();
@@ -743,6 +776,19 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
         detail: null,
         error: null,
         checkedAt: Date.now(),
+        verified: false,
+        verifiedAt: null,
+      }),
+    'connections.setSubscriptionToken': ({ providerId }) =>
+      setConnection({
+        providerId,
+        state: 'connected',
+        method: 'subscription',
+        detail: null,
+        error: null,
+        checkedAt: Date.now(),
+        verified: false,
+        verifiedAt: null,
       }),
     'connections.disconnect': ({ providerId }) =>
       setConnection({
@@ -759,6 +805,9 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
         method,
         state: 'running',
         error: null,
+        link: 'https://example.com/device',
+        userCode: 'ABCD-1234',
+        instructions: 'Open the link and enter the code.',
       };
       signIns.set(session.id, session);
       setTimeout(
@@ -781,6 +830,8 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
           detail: 'you@example.com',
           error: null,
           checkedAt: Date.now(),
+          verified: false,
+          verifiedAt: null,
         });
       }, 2000);
       return session;
@@ -913,6 +964,12 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       endpoint: 'unix:///var/run/docker.sock',
       installHint: null,
       error: null,
+      kind: 'docker',
+      rootless: false,
+      attempts: [
+        { label: 'Docker Engine', endpoint: 'unix:///var/run/docker.sock', outcome: 'found' },
+      ],
+      checkedAt: Date.now(),
     }),
     'computers.list': () => [...m.computers.values()],
     'computers.get': ({ computerId }) => m.computer(computerId),
