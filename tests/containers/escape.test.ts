@@ -89,6 +89,34 @@ describe(`a hostile bot stays in its computer (${isPodman() ? 'Podman' : 'Docker
     if (dataShare !== null) await t.call('computers.unshareFolder', { computerId, name: 'data' });
     await t.call('computers.stop', { computerId });
   });
+
+  it('takes a provider’s sign-in away from a bot that moves to another provider', async () => {
+    const bot = await createContainerBot(t, { name: 'Mover', providerId: 'codex', autonomy: null });
+    const run = (command: string): ReturnType<typeof sh> => sh(t, bot.computerId, command);
+    await t.call('computers.start', { computerId: bot.computerId });
+    // What a Codex sign-in leaves: the shared credential and the bot's link to it.
+    expect(
+      (
+        await run(
+          'echo secret-codex > /opt/kozmo-auth/codex/auth.json && mkdir -p /root/.codex && ln -sfn /opt/kozmo-auth/codex/auth.json /root/.codex/auth.json',
+        )
+      ).code,
+    ).toBe(0);
+    await t.call('bots.update', { botId: bot.botId, patch: { providerId: 'gemini' } });
+    await t.call('computers.start', { computerId: bot.computerId });
+    // Codex's shared credential is not reachable from a Gemini bot any more.
+    expect((await run('cat /opt/kozmo-auth/codex/auth.json')).out).not.toContain('secret-codex');
+    expect((await run('cat /root/.codex/auth.json')).out).not.toContain('secret-codex');
+    // What a Gemini sign-in leaves: a copy of its credential in the bot's home.
+    expect(
+      (await run('mkdir -p /root/.gemini && echo secret-gemini > /root/.gemini/oauth_creds.json'))
+        .code,
+    ).toBe(0);
+    await t.call('bots.update', { botId: bot.botId, patch: { providerId: 'claude' } });
+    await t.call('computers.start', { computerId: bot.computerId });
+    expect((await run('cat /root/.gemini/oauth_creds.json')).out).not.toContain('secret-gemini');
+    await t.call('bots.delete', { botId: bot.botId, eraseFiles: true });
+  });
 });
 
 async function share(

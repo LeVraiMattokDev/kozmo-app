@@ -335,29 +335,47 @@ export class ConnectionService {
     }
     // Copied files: remove them from every bot of this provider, running or not.
     const bots = this.#deps.store.listBots(true).filter((b) => b.providerId === manifest.id);
-    for (const bot of bots) {
-      const record = this.#deps.computers.record(bot.computerId);
-      if (record.kind !== 'container') continue;
-      const computer = this.#deps.computers.get(record.id);
-      if (computer.state() === 'running') {
-        await computer.exec({ command: 'rm', args: ['-f', `${HOME}/${delivery.file}`] });
-        continue;
-      }
-      const home = this.#deps.names.home(record.id);
-      if (!(await connection.client.volumeExists(home))) continue;
-      await withTransientContainer(
-        connection,
-        this.#transientOptions('helper', [{ volume: home, target: HOME }]),
-        async (c) => {
-          await execToCompletion(c.target, {
-            command: 'rm',
-            args: ['-f', `${HOME}/${delivery.file}`],
-            env: {},
-            cwd: '/',
-          });
-        },
-      );
+    for (const bot of bots) await this.#removeFromHome(bot.computerId, delivery.file);
+  }
+
+  /** Removes a file from a container computer's home, running or not. */
+  async #removeFromHome(computerId: string, file: string): Promise<void> {
+    const record = this.#deps.computers.record(computerId);
+    if (record.kind !== 'container') return;
+    const computer = this.#deps.computers.get(record.id);
+    if (computer.state() === 'running') {
+      await computer.exec({ command: 'rm', args: ['-f', `${HOME}/${file}`] });
+      return;
     }
+    const connection = await this.#deps.engine.connect();
+    const home = this.#deps.names.home(record.id);
+    if (!(await connection.client.volumeExists(home))) return;
+    await withTransientContainer(
+      connection,
+      this.#transientOptions('helper', [{ volume: home, target: HOME }]),
+      async (c) => {
+        await execToCompletion(c.target, {
+          command: 'rm',
+          args: ['-f', `${HOME}/${file}`],
+          env: {},
+          cwd: '/',
+        });
+      },
+    );
+  }
+
+  /**
+   * A bot leaves a provider: the sign-in Kozmo put in its computer for that provider (a copied
+   * credential, or the link to the provider's shared one) is removed, so the next provider's
+   * agent never finds it. The caller stops the computer, so it is recreated without the old
+   * provider's auth volume.
+   */
+  async forgetBotCredentials(providerId: string, computerId: string): Promise<void> {
+    const delivery = signInSpec(this.#deps.providers.get(providerId), 'subscription')?.delivery;
+    if (delivery?.kind !== 'copied-file' && delivery?.kind !== 'shared-file') return;
+    const record = this.#deps.computers.record(computerId);
+    if (record.kind !== 'container' || record.state === 'missing') return;
+    await this.#removeFromHome(computerId, delivery.file);
   }
 
   #transientOptions(

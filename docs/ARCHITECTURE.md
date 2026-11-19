@@ -111,6 +111,7 @@ A connection is how a provider's sign-in reaches its bots. There is one per prov
 - **Sign-in session**: the provider's own sign-in program runs in a short-lived, hardened container with a TTY; its output and the person's keystrokes flow through `connections.signIn.*` and `signIn.output`. Kozmo detects the sign-in link and one-time code (`SignInSession.link`, `userCode`), and completion per provider (a token printed, the program exiting with the credential file in place, or the file appearing). It can be cancelled at any time, times out after 20 minutes, and the container is always removed.
 - **Local sign-in** (local computers only): Kozmo uses whatever the provider's program on this machine is already signed in to, checks that the program is installed (and says what to install when it is not), and never reads or copies credential files from the user's home.
 - **Checking**: no agent can validate a credential without using it, so `connections.check` only says whether one is in place ("signed in, not yet verified"); `verified` becomes true after the first successful turn.
+- **Changing a bot's provider** removes the old provider's sign-in from its computer (the copied credential, or the link to the shared one) and stops the computer, so its next start recreates it without the old provider's auth volume.
 - **Disconnect** removes the credential everywhere: the keychain, the auth volume's files, and every copy in bots' homes (running or not), and stops that provider's agents.
 
 ## Storage

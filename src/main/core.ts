@@ -678,6 +678,14 @@ export class Core {
           }
           if (manifest.start !== null) next.agentCommand = null;
           await this.#s.agents.closeBot(botId);
+          if (next.providerId !== current.providerId && kind === 'container') {
+            // The old provider's sign-in must not stay within reach of the new provider's agent:
+            // remove what Kozmo put in the home, and stop the computer so it is recreated
+            // without the old provider's auth volume at its next start.
+            await this.#s.connections.forgetBotCredentials(current.providerId, current.computerId);
+            this.#closeTerminalsOf(current.computerId);
+            await this.#s.computers.get(current.computerId).stop();
+          }
           for (const conversation of this.#s.store.listConversations(botId, true)) {
             if (conversation.agentSessionId !== null) {
               const updated = { ...conversation, agentSessionId: null };
