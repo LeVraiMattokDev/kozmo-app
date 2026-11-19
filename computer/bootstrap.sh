@@ -7,7 +7,10 @@
 # versions.json, with the tools volume mounted read-write at DEST. Bot computers then mount
 # the same volume read-only and only need PATH=$DEST/bin:...; nothing is installed per bot.
 #
-#   bootstrap.sh [--src DIR] [--dest DIR] [--only id,id] [--keep-cache]
+#   bootstrap.sh [--src DIR] [--dest DIR] [--only id,id] [--keep-cache] [--no-prune | --prune-only]
+#
+# --no-prune keeps versions the manifest no longer names (running bot computers may still use
+# them) and leaves $DEST/.prune-pending; --prune-only removes them and does nothing else.
 #
 # Properties:
 # - Idempotent: every component is installed into a directory named after the hash of what
@@ -24,6 +27,8 @@
 #   and a final {"event":"done",...} or {"event":"error",...}. Everything else goes to
 #   $DEST/logs/bootstrap-<time>.log, whose path is reported in every error event.
 # - Safe to run twice at once: a lock file serialises concurrent runs.
+# - Safe for running bots: $DEST/bin is a symlink switched atomically to a new set of shims, and
+#   with --no-prune nothing a running bot may still use is deleted.
 set -Eeuo pipefail
 umask 022
 
@@ -31,8 +36,12 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST=/opt/kozmo
 ONLY=""
 KEEP_CACHE=0
+PRUNE=1
+PRUNE_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --no-prune) PRUNE=0; shift ;;
+    --prune-only) PRUNE_ONLY=1; shift ;;
     --src) SRC="$2"; shift 2 ;;
     --dest) DEST="$2"; shift 2 ;;
     --only) ONLY="$2"; shift 2 ;;
@@ -42,7 +51,7 @@ while [ $# -gt 0 ]; do
 done
 
 MANIFEST="$SRC/versions.json"
-mkdir -p "$DEST/logs" "$DEST/.cache/downloads" "$DEST/.cache/npm" "$DEST/.staging" "$DEST/bin"
+mkdir -p "$DEST/logs" "$DEST/.cache/downloads" "$DEST/.cache/npm" "$DEST/.staging" "$DEST/bins"
 LOG="$DEST/logs/bootstrap-$(date -u +%Y%m%dT%H%M%SZ).log"
 exec 3>&1            # fd 3 = progress channel (original stdout)
 exec >>"$LOG" 2>&1   # everything else goes to the log
@@ -81,6 +90,40 @@ PY
 }
 
 rm -rf "$DEST/.staging"/* 2>/dev/null || true
+
+# Removes versions the manifest no longer references (agents, Node.js, tools, shim sets).
+prune() {
+  local cur d v n keep_bin
+  for d in "$DEST"/agents/*; do
+    [ -d "$d" ] || continue
+    cur=$(readlink "$d/current" 2>/dev/null || true)
+    for v in "$d"/*; do
+      n=$(basename "$v")
+      [ -L "$v" ] || [ ! -d "$v" ] || [ "$n" = "$cur" ] || rm -rf -- "$v"
+    done
+  done
+  cur=$(readlink "$DEST/node/current" 2>/dev/null || true)
+  for d in "$DEST"/node/*; do
+    [ -L "$d" ] || [ "$d" = "$cur" ] || [ "$(basename "$d")" = "$(basename "$cur")" ] || rm -rf -- "$d"
+  done
+  keep_bin=$(readlink "$DEST/bin" 2>/dev/null || true)
+  for d in "$DEST"/bins/*; do
+    [ -d "$d" ] || continue
+    [ "bins/$(basename "$d")" = "$keep_bin" ] || rm -rf -- "$d"
+  done
+  for d in "$DEST"/tools/*; do
+    [ -d "$d" ] || continue
+    grep -rqF "/tools/$(basename "$d")/" "$DEST/$keep_bin" 2>/dev/null || find "$DEST/$keep_bin" -maxdepth 1 -lname "*tools/$(basename "$d")/*" | grep -q . || rm -rf -- "$d"
+  done
+  rm -f "$DEST/.prune-pending"
+}
+
+if [ $PRUNE_ONLY = 1 ]; then
+  STEP_ID=prune
+  prune
+  emit '{"event":"done","pruned":true}'
+  exit 0
+fi
 
 # Fetches URL into the download cache, verifying SHA-256; prints the cached path.
 fetch() {
@@ -172,15 +215,17 @@ done
 
 # --- 4. Command shims, smoke test, clean-up ---------------------------------------
 begin shims "Commands and self-test"
-newbin="$DEST/.staging/bin"
+BIN_SET="bins/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+newbin="$DEST/$BIN_SET"
+rm -rf "$newbin"
 mkdir -p "$newbin"
-ln -s "../node/current/bin/node" "$newbin/node"
+ln -s "$DEST/node/current/bin/node" "$newbin/node"
 for t in npm npx; do
   printf '#!/bin/sh\nexec "%s/node/current/bin/node" "%s/node/current/lib/node_modules/npm/bin/%s-cli.js" "$@"\n' "$DEST" "$DEST" "$t" >"$newbin/$t"
 done
 for i in $(seq 0 $((BIN_COUNT - 1))); do
   id=$(m "binaries.$i.id"); ver=$(m "binaries.$i.version"); bin=$(m "binaries.$i.bin")
-  ln -s "../tools/$id-$ver-$ARCH/$bin" "$newbin/$bin"
+  ln -s "$DEST/tools/$id-$ver-$ARCH/$bin" "$newbin/$bin"
 done
 for i in $(seq 0 $((AGENT_COUNT - 1))); do
   id=$(m "agents.$i.id")
@@ -196,10 +241,10 @@ for i in $(seq 0 $((AGENT_COUNT - 1))); do
   done
 done
 find "$newbin" -type f -exec chmod 0755 {} +
-rm -rf "$DEST/bin.old"
-[ -d "$DEST/bin" ] && mv -T "$DEST/bin" "$DEST/bin.old"
-mv -T "$newbin" "$DEST/bin"
-rm -rf "$DEST/bin.old"
+# Older volumes had a real bin/ folder; the first switch replaces it (not atomically, once).
+if [ -d "$DEST/bin" ] && [ ! -L "$DEST/bin" ]; then rm -rf "$DEST/bin"; fi
+ln -sfn "$BIN_SET" "$DEST/.bin.next"
+mv -T "$DEST/.bin.next" "$DEST/bin"
 cp "$MANIFEST" "$DEST/versions.json"
 for i in $(seq 0 $((AGENT_COUNT - 1))); do cp "$SRC/agents/$(m "agents.$i.id")/package-lock.json" "$DEST/agents/$(m "agents.$i.id")/current.package-lock.json" 2>/dev/null || true; done
 
@@ -217,17 +262,7 @@ done
 smoke="${smoke%,}}"
 rm -rf "$HOME"
 
-# Remove versions that the manifest no longer references.
-for d in "$DEST"/agents/*; do
-  cur=$(readlink "$d/current" 2>/dev/null || true)
-  for v in "$d"/*; do
-    n=$(basename "$v")
-    [ -L "$v" ] || [ ! -d "$v" ] || [ "$n" = "$cur" ] || rm -rf -- "$v"
-  done
-done
-for d in "$DEST"/node/*; do
-  [ -L "$d" ] || [ "$(basename "$d")" = "$(basename "$NODE_DIR")" ] || rm -rf -- "$d"
-done
+if [ $PRUNE = 1 ]; then prune; else touch "$DEST/.prune-pending"; fi
 [ $KEEP_CACHE = 1 ] || rm -rf "$DEST/.cache"
 end done
 emit "{\"event\":\"done\",\"arch\":\"$ARCH\",\"versions\":$smoke,\"log\":$(json_str "$LOG")}"

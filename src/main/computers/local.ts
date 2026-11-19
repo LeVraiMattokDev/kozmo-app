@@ -176,6 +176,15 @@ export class LocalComputer implements Computer {
     this.#setState('missing');
   }
 
+  settle(): Promise<void> {
+    // Files in a local computer already belong to the person.
+    return Promise.resolve();
+  }
+
+  lastActivityAt(): number {
+    return Date.now();
+  }
+
   toAgentPath(p: ComputerPath): string {
     const root = this.#requireRoot();
     return path.join(root, ...computerPathSegments(p));

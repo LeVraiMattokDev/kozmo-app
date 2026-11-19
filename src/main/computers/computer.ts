@@ -116,6 +116,13 @@ export interface Computer {
   stats(): Promise<ComputerStats>;
   /** Stops and deletes the computer. With `eraseHome`, also the bot's files. */
   destroy(options: { eraseHome: boolean }): Promise<void>;
+  /**
+   * Called when a burst of work ended (a turn finished). A container computer on rootful Docker
+   * hands files the bot created in shared folders back to the person here.
+   */
+  settle(): Promise<void>;
+  /** When something last happened on the computer (for stopping idle computers). */
+  lastActivityAt(): number;
 
   toAgentPath(path: ComputerPath): string;
   /** Rejects with `PATH_OUTSIDE_COMPUTER` when the agent path is not inside the computer. */
