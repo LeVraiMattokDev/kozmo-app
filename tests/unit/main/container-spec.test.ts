@@ -32,9 +32,8 @@ describe('container computers', () => {
       hostPathForEngine: (p) => p,
       useTini: true,
     });
-    const mounts = (spec['HostConfig'] as { Mounts: { Type: string; Target: string }[] }).Mounts;
-    expect(mounts.filter((m) => m.Type === 'tmpfs').map((m) => m.Target)).toEqual([
-      '/shared/home/.config/Kozmo',
-    ]);
+    const tmpfs = (spec['HostConfig'] as { Tmpfs: Record<string, string> }).Tmpfs;
+    expect(Object.keys(tmpfs)).toEqual(['/run/kozmo', '/shared/home/.config/Kozmo']);
+    expect(tmpfs['/shared/home/.config/Kozmo']).toBe('ro,size=65536,mode=0555');
   });
 });

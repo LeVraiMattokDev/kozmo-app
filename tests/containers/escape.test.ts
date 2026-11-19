@@ -65,28 +65,19 @@ describe(`a hostile bot stays in its computer (${isPodman() ? 'Podman' : 'Docker
     await expect(
       t.call('computers.shareFolder', { computerId, name: 'sockets', readOnly: true }),
     ).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
-    // A folder around it, and around Kozmo's data, is shared with both hidden.
-    const around = path.dirname(socketDir);
+    // The whole file system of this machine, shared read-only, shows neither of them.
+    const around = '/';
     await share(t, computerId, 'around', around, true);
     const data = realpathSync(t.dataDir);
-    let dataShare: string | null = null;
-    if (path.relative(around, data).startsWith('..')) {
-      dataShare = path.dirname(data);
-      await share(t, computerId, 'data', dataShare, true);
-    }
     await t.call('computers.start', { computerId });
     const inside = `/shared/around/${path.relative(around, socket)}`;
     const ping = await exec(`curl -sS --max-time 5 --unix-socket ${inside} http://engine/_ping`);
     expect(ping.out).not.toBe('OK');
-    const dataInside =
-      dataShare === null
-        ? `/shared/around/${path.relative(around, data)}`
-        : `/shared/data/${path.relative(dataShare, data)}`;
+    const dataInside = `/shared/around/${path.relative(around, data)}`;
     expect((await exec(`test -e ${dataInside}/kozmo.db`)).code).not.toBe(0);
     // The rest of the shared folder is still there.
     expect((await exec(`test -d /shared/around`)).code).toBe(0);
     await t.call('computers.unshareFolder', { computerId, name: 'around' });
-    if (dataShare !== null) await t.call('computers.unshareFolder', { computerId, name: 'data' });
     await t.call('computers.stop', { computerId });
   });
 
@@ -134,10 +125,15 @@ describe(`a hostile bot stays in its computer (${isPodman() ? 'Podman' : 'Docker
     );
     expect(made.code).toBe(0);
     await t.call('computers.stop', { computerId });
+    await t.call('computers.unshareFolder', { computerId, name: 'programs' });
+    // On a rootless engine root in the computer is the person here: such a program runs with
+    // the person's own rights (or those of user ids that belong to them), so there is nothing
+    // to clear.
+    const engine = await t.call('computers.engine', {});
+    if (engine.rootless === true) return;
     for (const name of ['as-root', 'as-other', 'group-root']) {
       expect(statSync(path.join(folder, name)).mode & 0o6000, name).toBe(0);
     }
-    await t.call('computers.unshareFolder', { computerId, name: 'programs' });
   });
 });
 

@@ -115,7 +115,13 @@ export interface ComputerSpecInput {
 
 /** The hardened container a bot's computer (or a short-lived helper) runs in. */
 export function containerSpec(input: ComputerSpecInput): Record<string, unknown> {
+  const isPodman = input.engine.kind === 'podman';
   const mounts: Record<string, unknown>[] = [];
+  // Empty folders laid over hidden paths. Podman fills a tmpfs with what it covers unless told
+  // not to (`notmpcopyup`), which would copy the hidden folder in; Docker never does and refuses
+  // the option.
+  const covers: Record<string, string> = {};
+  const coverOptions = `ro,size=65536,mode=0555${isPodman ? ',notmpcopyup' : ''}`;
   if (input.homeVolume) mounts.push({ Type: 'volume', Source: input.homeVolume, Target: HOME });
   mounts.push({
     Type: 'volume',
@@ -135,15 +141,9 @@ export function containerSpec(input: ComputerSpecInput): Record<string, unknown>
     for (const hidden of input.hiddenHostPaths ?? []) {
       const relative = path.relative(folder.hostPath, hidden);
       if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
-      mounts.push({
-        Type: 'tmpfs',
-        Target: `/shared/${folder.name}/${relative.split(path.sep).join('/')}`,
-        ReadOnly: true,
-        TmpfsOptions: { SizeBytes: 64 * 1024, Mode: 0o555 },
-      });
+      covers[`/shared/${folder.name}/${relative.split(path.sep).join('/')}`] = coverOptions;
     }
   }
-  const isPodman = input.engine.kind === 'podman';
   return {
     Image: input.image,
     Hostname: input.hostname,
@@ -156,7 +156,7 @@ export function containerSpec(input: ComputerSpecInput): Record<string, unknown>
     Labels: input.labels,
     HostConfig: {
       Mounts: mounts,
-      Tmpfs: { [PID_DIR]: 'rw,nosuid,nodev,noexec,mode=0700,size=1m' },
+      Tmpfs: { [PID_DIR]: 'rw,nosuid,nodev,noexec,mode=0700,size=1m', ...covers },
       CapDrop: ['ALL'],
       CapAdd: [...CAPABILITIES],
       SecurityOpt: ['no-new-privileges'],
