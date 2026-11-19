@@ -1,0 +1,247 @@
+{
+  "agent": "codex",
+  "engine": "docker 26.1.5+dfsg1",
+  "sessionCapabilities": {
+    "resume": {},
+    "list": {},
+    "close": {},
+    "delete": {},
+    "fork": {},
+    "title": {},
+    "additionalDirectories": {},
+    "systemPrompt": {}
+  },
+  "authenticate": {},
+  "systemPromptAccepted": true,
+  "sessionId": "01a1f4f4-154e-7853-845b-6714094aa432",
+  "configOptions": [
+    {
+      "id": "model",
+      "category": "model",
+      "currentValue": "gpt-6.2-sol",
+      "values": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6.1-sol",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "gpt-5.5"
+      ]
+    },
+    {
+      "id": "reasoning_effort",
+      "category": "thought_level",
+      "currentValue": "low",
+      "values": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "fast-mode",
+      "category": "speed",
+      "currentValue": "off",
+      "values": [
+        "off",
+        "on"
+      ]
+    },
+    {
+      "id": "mode",
+      "category": "mode",
+      "currentValue": "agent",
+      "values": [
+        "read-only",
+        "workspace-write",
+        "agent",
+        "agent-full-access"
+      ]
+    },
+    {
+      "id": "collaboration_mode",
+      "category": "collaboration_mode",
+      "currentValue": "default",
+      "values": [
+        "default",
+        "plan"
+      ]
+    }
+  ],
+  "modes": {
+    "current": "agent",
+    "available": [
+      "read-only",
+      "workspace-write",
+      "agent",
+      "agent-full-access"
+    ]
+  },
+  "modelsField": {
+    "current": "gpt-6.2-sol[low]",
+    "count": 62,
+    "first": [
+      {
+        "modelId": "gpt-6.2-sol[low]",
+        "name": "6.2 Sol (low)",
+        "description": "Fast, go-to model for coding and everyday work. Fast responses with lighter reasoning"
+      },
+      {
+        "modelId": "gpt-6.2-sol[medium]",
+        "name": "6.2 Sol (medium)",
+        "description": "Fast, go-to model for coding and everyday work. Balances speed and reasoning depth for everyday tasks"
+      },
+      {
+        "modelId": "gpt-6.2-sol[high]",
+        "name": "6.2 Sol (high)",
+        "description": "Fast, go-to model for coding and everyday work. Greater reasoning depth for complex problems"
+      }
+    ]
+  },
+  "setModel": {
+    "to": "gpt-6.2-astra",
+    "ok": true,
+    "newValue": "gpt-6.2-astra"
+  },
+  "setMode": {
+    "to": "read-only",
+    "ok": true
+  },
+  "prompt": {
+    "message": "Authentication required",
+    "code": -32000
+  },
+  "permissionRequests": [],
+  "updateKinds": {
+    "config_option_update": 4,
+    "available_commands_update": 1,
+    "session_info_update": 2,
+    "agent_message_chunk": 1
+  },
+  "agentText": "Warning: Falling back from WebSockets to HTTPS transport. unexpected status 401 Unauthorized: Incorrect API key provided: sk-FAKE-**********-key. You can find your API key at https://platform.openai.com/account/api-keys., url: wss://api.openai.com/v1/responses, cf-ray: a5d117fbac6cf80b-DUS, request ",
+  "sessionList": [
+    {
+      "sessionId": "01a1f4f4-154e-7853-845b-6714094aa432",
+      "cwd": "/root/work",
+      "title": "Reply with the single word: pong"
+    }
+  ],
+  "stop1": {
+    "exitedOnEof": true,
+    "exitCode": 0
+  },
+  "load": {
+    "ok": true,
+    "responseKeys": [
+      "models",
+      "modes",
+      "configOptions"
+    ],
+    "replayedUpdates": {
+      "available_commands_update": 1,
+      "session_info_update": 2,
+      "user_message_chunk": 1
+    }
+  },
+  "stop2": {
+    "exitedOnEof": true,
+    "exitCode": 0
+  },
+  "homeFiles": [
+    "/root/.codex/auth.json.lock",
+    "/root/.codex/queue_1.sqlite-wal",
+    "/root/.codex/auth.lock",
+    "/root/.codex/queue_1.sqlite-shm",
+    "/root/.codex/queue_1.sqlite",
+    "/root/.codex/goals_1.sqlite-wal",
+    "/root/.codex/skills/.system/skill-creator/assets/skill-creator-small.svg",
+    "/root/.codex/skills/.system/skill-creator/assets/skill-creator.png",
+    "/root/.codex/skills/.system/skill-creator/SKILL.md",
+    "/root/.codex/skills/.system/skill-creator/scripts/init_skill.py",
+    "/root/.codex/skills/.system/skill-creator/scripts/generate_openai_yaml.py",
+    "/root/.codex/skills/.system/skill-creator/scripts/quick_validate.py",
+    "/root/.codex/skills/.system/skill-creator/license.txt",
+    "/root/.codex/skills/.system/skill-creator/references/openai_yaml.md",
+    "/root/.codex/skills/.system/skill-creator/agents/openai.yaml",
+    "/root/.codex/skills/.system/openai-docs/assets/openai-small.svg",
+    "/root/.codex/skills/.system/openai-docs/assets/openai.png",
+    "/root/.codex/skills/.system/openai-docs/LICENSE.txt",
+    "/root/.codex/skills/.system/openai-docs/SKILL.md",
+    "/root/.codex/skills/.system/openai-docs/scripts/fetch-codex-manual.mjs",
+    "/root/.codex/skills/.system/openai-docs/scripts/resolve-latest-model-info",
+    "/root/.codex/skills/.system/openai-docs/scripts/resolve-latest-model-info.cjs",
+    "/root/.codex/skills/.system/openai-docs/references/upgrading-to-gpt-6-astra.md",
+    "/root/.codex/skills/.system/openai-docs/references/official-docs.md",
+    "/root/.codex/skills/.system/openai-docs/references/prompting-guide.md",
+    "/root/.codex/skills/.system/openai-docs/references/model-selection.md",
+    "/root/.codex/skills/.system/openai-docs/references/model-migration.md",
+    "/root/.codex/skills/.system/openai-docs/references/codex-self-knowledge.md",
+    "/root/.codex/skills/.system/openai-docs/references/mcp-diagnostics.md",
+    "/root/.codex/skills/.system/openai-docs/references/upgrade-guide.md",
+    "/root/.codex/skills/.system/openai-docs/references/latest-model.md",
+    "/root/.codex/skills/.system/openai-docs/agents/openai.yaml",
+    "/root/.codex/skills/.system/.codex-system-skills.marker",
+    "/root/.codex/skills/.system/review-agent/SKILL.md",
+    "/root/.codex/skills/.system/review-agent/agents/openai.yaml",
+    "/root/.codex/skills/.system/imagegen/assets/imagegen-small.svg",
+    "/root/.codex/skills/.system/imagegen/assets/imagegen.png",
+    "/root/.codex/skills/.system/imagegen/LICENSE.txt",
+    "/root/.codex/skills/.system/imagegen/SKILL.md",
+    "/root/.codex/skills/.system/imagegen/scripts/image_gen.py",
+    "/root/.codex/skills/.system/imagegen/scripts/remove_chroma_key.py",
+    "/root/.codex/skills/.system/imagegen/references/cli.md",
+    "/root/.codex/skills/.system/imagegen/references/prompting.md",
+    "/root/.codex/skills/.system/imagegen/references/image-api.md",
+    "/root/.codex/skills/.system/imagegen/references/codex-network.md",
+    "/root/.codex/skills/.system/imagegen/references/sample-prompts.md",
+    "/root/.codex/skills/.system/imagegen/agents/openai.yaml",
+    "/root/.codex/skills/.system/skill-installer/assets/skill-installer.png",
+    "/root/.codex/skills/.system/skill-installer/assets/skill-installer-small.svg",
+    "/root/.codex/skills/.system/skill-installer/LICENSE.txt",
+    "/root/.codex/skills/.system/skill-installer/SKILL.md",
+    "/root/.codex/skills/.system/skill-installer/scripts/list-skills.py",
+    "/root/.codex/skills/.system/skill-installer/scripts/github_utils.py",
+    "/root/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py",
+    "/root/.codex/skills/.system/skill-installer/agents/openai.yaml",
+    "/root/.codex/thread_history_1.sqlite",
+    "/root/.codex/installation_id",
+    "/root/.codex/state_5.sqlite-wal",
+    "/root/.codex/thread-writer-locks/.coordination.lock",
+    "/root/.codex/thread_history_1.sqlite-shm",
+    "/root/.codex/memories_1.sqlite-shm",
+    "/root/.codex/state_5.sqlite-shm",
+    "/root/.codex/memories_1.sqlite",
+    "/root/.codex/goals_1.sqlite",
+    "/root/.codex/state_5.sqlite",
+    "/root/.codex/.sandbox_migration",
+    "/root/.codex/goals_1.sqlite-shm",
+    "/root/.codex/logs_2.sqlite",
+    "/root/.codex/sessions/2026/11/19/rollout-2026-11-19T17-56-39-01a1f4f4-154e-7853-845b-6714094aa432.jsonl",
+    "/root/.codex/.tmp/plugins.sync.lock",
+    "/root/.codex/.tmp/plugins/.git/shallow",
+    "/root/.codex/.tmp/plugins/.git/hooks/pre-merge-commit.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/prepare-commit-msg.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/fsmonitor-watchman.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/update.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/applypatch-msg.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/sendemail-validate.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/pre-push.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/push-to-checkout.sample",
+    "/root/.codex/.tmp/plugins/.git/hooks/pre-rebase.sample",
+    "",
+    "107M\t/root",
+    "4.0K\t/root/.bashrc",
+    "107M\t/root/.codex",
+    "4.0K\t/root/.profile",
+    "4.0K\t/root/work"
+  ],
+  "stderrTail": ""
+}

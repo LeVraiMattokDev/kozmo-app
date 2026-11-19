@@ -4,7 +4,7 @@
 //
 // Run:  node research/auth-status.mjs docker|podman
 //   Needs the tools volume from: node research/bootstrap-measure.mjs <engine> --keep
-// Writes research/out/auth-status.json
+// Writes research/results/auth-status.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { connect, ensurePodmanService } from './lib/engine.mjs';
@@ -51,5 +51,5 @@ for (const [id, v] of Object.entries(variants)) {
 }
 await e.remove(c.Id);
 await e.removeVolume(HOME);
-fs.writeFileSync(path.join(REPO, 'research/out/auth-status.json'), JSON.stringify(out, null, 2));
+fs.writeFileSync(path.join(REPO, 'research/results/auth-status.json'), JSON.stringify(out, null, 2));
 stopService();

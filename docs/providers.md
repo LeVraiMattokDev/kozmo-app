@@ -4,7 +4,7 @@ Verified on 2026-11-19 on Linux x86_64 (Debian 13, kernel 6.12) with Docker Engi
 
 Every statement is marked:
 
-- **[tested]**: observed here; the script that proves it is named, and its raw output is in `research/out/`.
+- **[tested]**: observed here; the script that proves it is named, and its raw output is in `research/results/`.
 - **[docs]**: taken from the vendor's own documentation or shipped source, with the link or file. Not exercised here.
 - **[unverified]**: needs a real account or a working model; says what is still unknown.
 
@@ -78,7 +78,7 @@ OPENCODE_DISABLE_AUTOUPDATE=true
 - `@zed-industries/claude-agent-acp` 0.23.1 and `@zed-industries/claude-code-acp` 0.16.2 are deprecated: "This package has been renamed to @agentclientprotocol/claude-agent-acp" [tested].
 - The adapter also publishes standalone executables (no Node needed) and honours `CLAUDE_CODE_EXECUTABLE` to use another CLI [docs: adapter README in the package].
 
-`initialize` response (signed out, excerpt) [tested: `research/out/acp-claude-signed-out.json`]:
+`initialize` response (signed out, excerpt) [tested: `research/results/acp-claude-signed-out.json`]:
 
 ```json
 {
@@ -152,7 +152,7 @@ Signed out, `session/new` **succeeds** (session id, modes, config options) and t
 
 ### 8. Resume
 
-`loadSession: true`. After stopping the agent process and starting a new exec, `session/load` with the earlier session id returned `sessionId, modes, configOptions` and replayed the user message (`user_message_chunk`) [tested: `research/out/session-claude.json`]. An unknown id gives `{"code": -32002, "message": "Resource not found"}` [tested]. The adapter also advertises `session/list`, `resume`, `fork`, `close`, `delete`.
+`loadSession: true`. After stopping the agent process and starting a new exec, `session/load` with the earlier session id returned `sessionId, modes, configOptions` and replayed the user message (`user_message_chunk`) [tested: `research/results/session-claude.json`]. An unknown id gives `{"code": -32002, "message": "Resource not found"}` [tested]. The adapter also advertises `session/list`, `resume`, `fork`, `close`, `delete`.
 
 ### 9. Container notes
 
@@ -171,7 +171,7 @@ Signed out, `session/new` **succeeds** (session id, modes, config options) and t
 - Codex 0.170.0 has no ACP flag or subcommand (`codex --help` lists `app-server`, `exec`, `mcp`, `sandbox`, … but no ACP) [tested].
 - The current adapter is **`@agentclientprotocol/codex-acp`** 2.8.0 (TypeScript; it "starts the Codex App Server, translates ACP requests into Codex operations"), command `codex-acp`. It depends on `@openai/codex` ^0.170.0, which brings the native binary (`@openai/codex-linux-x64`, 408 MB); `CODEX_PATH` selects another binary [docs: adapter README in the package; tested: install]. `@zed-industries/codex-acp` 0.16.0 (the earlier Rust adapter) is deprecated [tested].
 
-`initialize` (excerpt) [tested: `research/out/acp-codex-signed-out.json`, `acp-codex-auth-chat-gpt-device-code.json`]:
+`initialize` (excerpt) [tested: `research/results/acp-codex-signed-out.json`, `acp-codex-auth-chat-gpt-device-code.json`]:
 
 ```json
 {
@@ -295,7 +295,7 @@ The provider's usual variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …): `ope
 
 ### 7. Permissions
 
-Permissions are configuration, not ACP modes. With `/root/work/opencode.json` = `{"permission": {"bash": "ask", "edit": "ask"}}`, a real tool call sent `session/request_permission` with `toolCall.title = "echo kozmo-permission-test > /root/work/p.txt"`, `kind: "execute"` and options `once` (allow_once), `always` (allow_always), `reject` (reject_once); after "once" the command ran and wrote the file [tested: `research/out/session-opencode.json`]. `OPENCODE_PERMISSION` and `OPENCODE_CONFIG_CONTENT` exist to pass the same config through the environment [tested: strings in the binary; effect unverified]. Mapping: `ask` → bash ask + edit ask, `auto-edit` → bash ask + edit allow, `full` → allow.
+Permissions are configuration, not ACP modes. With `/root/work/opencode.json` = `{"permission": {"bash": "ask", "edit": "ask"}}`, a real tool call sent `session/request_permission` with `toolCall.title = "echo kozmo-permission-test > /root/work/p.txt"`, `kind: "execute"` and options `once` (allow_once), `always` (allow_always), `reject` (reject_once); after "once" the command ran and wrote the file [tested: `research/results/session-opencode.json`]. `OPENCODE_PERMISSION` and `OPENCODE_CONFIG_CONTENT` exist to pass the same config through the environment [tested: strings in the binary; effect unverified]. Mapping: `ask` → bash ask + edit ask, `auto-edit` → bash ask + edit allow, `full` → allow.
 
 ### 8. Resume
 
@@ -405,7 +405,7 @@ Signed out, `session/new` fails with `{"code": -32000, "message": "Gemini API ke
 ### 2. Subscription sign-in in a container
 
 - "Sign in with Google" is for Google AI Pro / Ultra subscribers and Gemini Code Assist licences [docs: https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx].
-- **Over ACP it breaks the protocol**: `authenticate {methodId: "oauth-personal"}` (with `NO_BROWSER=true`) writes terminal control codes, "Please visit the following URL to authorize the application: https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=https%3A%2F%2Fcodeassist.google.com%2Fauthcode..." and "Enter the authorization code:" **onto stdout**, the ACP channel; the client sees parse errors and the request never answers [tested: `research/out/acp-gemini-auth-oauth-personal.json`].
+- **Over ACP it breaks the protocol**: `authenticate {methodId: "oauth-personal"}` (with `NO_BROWSER=true`) writes terminal control codes, "Please visit the following URL to authorize the application: https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=https%3A%2F%2Fcodeassist.google.com%2Fauthcode..." and "Enter the authorization code:" **onto stdout**, the ACP channel; the client sees parse errors and the request never answers [tested: `research/results/acp-gemini-auth-oauth-personal.json`].
 - **In a TTY**: interactive `gemini` (in a working directory, not `/`) asks "Do you trust the files in this folder?", then "How would you like to authenticate for this project? 1. Sign in with Google 2. Use Gemini API Key 3. Vertex AI"; choosing Google prints the same URL and "Enter the authorization code:" [tested up to the code prompt]. There is no `gemini auth` subcommand [tested: `gemini --help`].
 - Credential: `~/.gemini/oauth_creds.json`, written on every token refresh through a temporary file and `rename` [docs: `cacheCredentials` in the shipped bundle]. A rename **replaces a symlink with a regular file**, so a symlinked shared file would silently fork per bot. `settings.json` gets `{"security": {"auth": {"selectedType": "oauth-personal"}}}` [tested].
 - `GEMINI_CLI_HOME` replaces the home directory for everything Gemini stores (`homedir()` in the bundle) [docs: shipped source]. Opt-in encrypted storage (`GEMINI_FORCE_ENCRYPTED_FILE_STORAGE=true`) derives its key from **hostname and user name**, so encrypted credentials cannot move between bot computers with different hostnames [docs: `FileKeychain.deriveEncryptionKey` in the bundle]. The native keychain (`@github/keytar`, a native module) is not built because the bootstrap disables install scripts; Gemini then falls back to files [docs: bundle; tested: no keytar build].
@@ -522,7 +522,7 @@ The no-op re-run costs 10 to 20 s (it runs every agent's `--version`): Kozmo sho
 
 All through the HTTP API from Node with `node:http` only (`research/lib/engine.mjs`: JSON calls, hijacked exec, frame demultiplexing, a 60-line tar writer and reader). **No `dockerode` and no native module are needed** [tested]. Both engines accepted the `/v1.41` path prefix (Docker reports API 1.45, Podman's compatibility layer 1.41) [tested].
 
-**Hardened container** (`botComputerSpec` in `research/lib/computer.mjs`) [tested on both: `research/engine-behaviour.mjs`, `research/out/engine-*.json`]:
+**Hardened container** (`botComputerSpec` in `research/lib/computer.mjs`) [tested on both: `research/engine-behaviour.mjs`, `research/results/engine-*.json`]:
 
 ```js
 {
@@ -590,7 +590,7 @@ Inside: `CapEff 00000000800004fb`, `NoNewPrivs 1`, `Seccomp 2` (default profile)
 
 ### Shared folders and uid mapping
 
-[tested: `sharedOwnership` in `research/out/engine-*.json`; host user uid 1004]
+[tested: `sharedOwnership` in `research/results/engine-*.json`; host user uid 1004]
 
 | | Host file (uid 1004) seen inside | File created by container root, seen on host | File created by container uid 1000, seen on host |
 | --- | --- | --- | --- |

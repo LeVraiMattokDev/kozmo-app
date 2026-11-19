@@ -9,7 +9,7 @@
 // No real credential: fake API keys only, so sessions open but no model is called.
 //
 // Run:  node research/permission-modes.mjs docker|podman
-// Writes research/out/permission-modes.json
+// Writes research/results/permission-modes.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { connect, ensurePodmanService } from './lib/engine.mjs';
@@ -54,5 +54,5 @@ console.log('codex sandbox', sb.stdout.trim());
 
 await e.remove(c.Id);
 await e.removeVolume(HOME);
-fs.writeFileSync(path.join(REPO, 'research/out/permission-modes.json'), JSON.stringify(out, null, 2));
+fs.writeFileSync(path.join(REPO, 'research/results/permission-modes.json'), JSON.stringify(out, null, 2));
 stopService();

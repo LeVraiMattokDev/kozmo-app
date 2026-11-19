@@ -14,7 +14,7 @@
 //
 // Run:  node research/engine-behaviour.mjs docker|podman
 //   Needs the tools volume from: node research/bootstrap-measure.mjs <engine> --keep
-// Writes research/out/engine-<engine>.json
+// Writes research/results/engine-<engine>.json
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -280,7 +280,7 @@ for p in pids:
     stopService();
   }
   fs.rmSync(shared, { recursive: true, force: true });
-  fs.mkdirSync(path.join(REPO, 'research/out'), { recursive: true });
-  fs.writeFileSync(path.join(REPO, `research/out/engine-${engineName}.json`), JSON.stringify(R, null, 2));
+  fs.mkdirSync(path.join(REPO, 'research/results'), { recursive: true });
+  fs.writeFileSync(path.join(REPO, `research/results/engine-${engineName}.json`), JSON.stringify(R, null, 2));
   console.log(JSON.stringify(R, null, 2));
 }

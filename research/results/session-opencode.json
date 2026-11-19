@@ -1,0 +1,215 @@
+{
+  "agent": "opencode",
+  "engine": "docker 26.1.5+dfsg1",
+  "sessionCapabilities": {
+    "close": {},
+    "fork": {},
+    "list": {},
+    "resume": {}
+  },
+  "systemPromptAccepted": true,
+  "sessionId": "ses_e0b0b796cffeDgV31aXgQ6Z45c",
+  "configOptions": [
+    {
+      "id": "model",
+      "category": "model",
+      "currentValue": "opencode/big-pickle",
+      "values": [
+        "opencode/beam-free",
+        "opencode/big-pickle",
+        "opencode/deepseek-v4.1-flash-free",
+        "opencode/flint-40b-free",
+        "opencode/hy4-flash-free",
+        "opencode/iceman-free",
+        "opencode/inkling-2-small-free",
+        "opencode/longcat-2.5-free",
+        "opencode/mimo-v2.6-flash-free",
+        "opencode/nemotron-3.5-lightning-free",
+        "opencode/nemotron-3.5-super-vl-free",
+        "opencode/tidepool-alpha-free"
+      ]
+    },
+    {
+      "id": "mode",
+      "category": "mode",
+      "currentValue": "build",
+      "values": [
+        "build",
+        "plan"
+      ]
+    }
+  ],
+  "modes": null,
+  "modelsField": null,
+  "setModel": {
+    "to": "opencode/beam-free",
+    "ok": true,
+    "newValue": "opencode/beam-free"
+  },
+  "prompt": {
+    "stopReason": "end_turn",
+    "usage": {
+      "inputTokens": 508,
+      "outputTokens": 3,
+      "totalTokens": 7679,
+      "cachedReadTokens": 7168
+    },
+    "_meta": {}
+  },
+  "permissionRequests": [
+    {
+      "toolCall": {
+        "title": "echo kozmo-permission-test > /root/work/p.txt",
+        "kind": "execute"
+      },
+      "options": [
+        {
+          "optionId": "once",
+          "name": "Allow once",
+          "kind": "allow_once"
+        },
+        {
+          "optionId": "always",
+          "name": "Always allow",
+          "kind": "allow_always"
+        },
+        {
+          "optionId": "reject",
+          "name": "Reject",
+          "kind": "reject_once"
+        }
+      ]
+    }
+  ],
+  "updateKinds": {
+    "available_commands_update": 1,
+    "config_option_update": 2,
+    "agent_thought_chunk": 7,
+    "tool_call": 1,
+    "tool_call_update": 3,
+    "agent_message_chunk": 1,
+    "usage_update": 1
+  },
+  "agentText": "done",
+  "fileWritten": "kozmo-permission-test",
+  "sessionList": [
+    {
+      "sessionId": "ses_e0b0b796cffeDgV31aXgQ6Z45c",
+      "cwd": "/root/work",
+      "title": "Writing kozmo-permission-test to /root/work/p.txt"
+    }
+  ],
+  "stop1": {
+    "exitedOnEof": true,
+    "exitCode": 0
+  },
+  "load": {
+    "ok": true,
+    "responseKeys": [
+      "configOptions"
+    ],
+    "replayedUpdates": {
+      "user_message_chunk": 1,
+      "agent_thought_chunk": 1,
+      "tool_call": 1,
+      "tool_call_update": 1,
+      "agent_message_chunk": 1
+    }
+  },
+  "stop2": {
+    "exitedOnEof": true,
+    "exitCode": 0
+  },
+  "homeFiles": [
+    "/root/.local/share/opencode/opencode.db",
+    "/root/.local/share/opencode/log/opencode.log",
+    "/root/.npm/_cacache/content-v2/sha512/72/8b/5708749b25ba31de921201797534a8f68b705a90ed8125e26ef563241d325d39af1b75d75c2420551b90e9cc838f3e67a5ef8e2a5f76494f800ec7394b58",
+    "/root/.npm/_cacache/content-v2/sha512/5e/29/53eb45e296d0101087157e036c80664e8cf77ff02074c892cc960c579638399e39cfe70153b1563a3ca3f7550e9b1effaab9e45c52d109a1a2caedd7766b",
+    "/root/.npm/_cacache/content-v2/sha512/fe/98/9eb9bbe7a279db834ba13bd6e5af609ae2a51c7590581aaee8d3213250d218bd237f2a8e4c5368c0ccc3abd36a93339e0e47c16aff3f9a01e9b55af3de5b",
+    "/root/.npm/_cacache/content-v2/sha512/fe/d4/766e96a152438f1edf94a69faff15d5524b8503680e774b9d153e54617768008b0df6166358332758e6b7aacba09757ee7685d137a0777b823e86256fe35",
+    "/root/.npm/_cacache/content-v2/sha512/00/68/fca42c58b2dfa4e2107946afcce80ade0ee07b31da201f038aa497883aa6bcf7ba279b1c3a12a0bc22452179e7c5dd4788e4f8188a9e939baa6552822aa7",
+    "/root/.npm/_cacache/content-v2/sha512/49/ce/6ed555659fddf2d579f3e11f82ba739973b47d2d47139a18fb45cec48371d571feeb567d853a86bcd767ded16f29de30fbc5ea064986dfa821861f607ac7",
+    "/root/.npm/_cacache/content-v2/sha512/49/d1/c3f12c79404bda5c9b3b6ddba75b167c392e4c63077f3e11e29f1db3fb3e5b15f0a557de7a8d05f3d4dc4b5e0af820b8460688d77e34945085d943717703",
+    "/root/.npm/_cacache/content-v2/sha512/be/fb/8e1a072e3c9022ae51efb90c354eb3a2c3ba6d6885d79886cdba234e63a94d189247e3d3d0d4a8f89ddefcde73dd42141d89c80e8d5236c88ffd043ebf36",
+    "/root/.npm/_cacache/content-v2/sha512/be/e8/64406e3db6d423767b8d43dd435ef597f5a3530e1408d54d9facb69acd28505d534ebacadd4302bd6fa1ddcb86cb03f9c7ade5edc56ff5eddff8e3423a42",
+    "/root/.npm/_cacache/content-v2/sha512/5c/05/b6ef988375918c7dd14dd1aad3ca102ea8ef8d641634fd58c23e20b7183b7428188793362582c3e4a24891361ee1ef45626118789dc9b7730dae500485a4",
+    "/root/.npm/_cacache/content-v2/sha512/e5/1d/4ff96c10aa698c204002cb34afa382571d8e5688014744c83ecc164a80a4be435be245ad02d619942ad1e5b682052ad21d922de9471926a4fef88e73581d",
+    "/root/.npm/_cacache/content-v2/sha512/14/33/40ab5dc687b58c7872a458d3078953471cd4fbb879da96cc06ef3289f56fe4121883879f5773b929e490f9f9ce74fe8bad51f2e4496f92908f0815b7c131",
+    "/root/.npm/_cacache/content-v2/sha512/f3/11/a443f03537be7de7d90b57cb46285a43d1ba7ebfdd9e5ec53caeb4a6d818e8436e5a84997f4d9485bdd496e8c74864d5453dc49644e969f77b9b1c087740",
+    "/root/.npm/_cacache/content-v2/sha512/38/2c/81a6513446473dce9e6c9e58166138bfa4639febc7fef15b50de6ce6333ba22b4bbc2c198f5ebcbec82fed3969f10f1125f4d5bda2a7793cffae0bf2d29d",
+    "/root/.npm/_cacache/content-v2/sha512/06/d8/f604e38ef37a375b21f9f5ef0c817b3111055c6ab9143a9118aee6c1d2eaf09cdd74c90dfae2bb22072535d67665a966199b4e62fe87fb8a8e26ce2841b5",
+    "/root/.npm/_cacache/content-v2/sha512/8d/85/7bb3e4e57398c320b3b258522021290f95f93bcf7072a9e0bcfd3f5a112641812668b1047bf3853652833766b27c4b42c9d9c07e200f7164dec98fcb6785",
+    "/root/.npm/_cacache/content-v2/sha512/01/94/42733cd31853e61fa2d5c67cc1af0b070b8fe31abde6db2ece85031749a94bbb6bd4802d3852e44c75e1344cc773e3c1d2a28698c6072e825e80bff4e289",
+    "/root/.npm/_cacache/content-v2/sha512/d0/25/595dd424cf0d64d0ff7d11b633649e8fdf1ea03f54ff2749e5a7e17c782356dfac705ab6ccf9d5bcac20cfe28defcfb48c5f91284397728d69939ac95954",
+    "/root/.npm/_cacache/content-v2/sha512/36/97/438a184c9214ae0856d0bfad2ff70ab610729f2ce4f7b681d135bcbfa3c5d7ad2fdd4d4ec6fdcce6c2396651163fb091871cb289dccab4977885ac99802d",
+    "/root/.npm/_cacache/content-v2/sha512/8f/c9/2b9b72e83035ea845c3faf3e8e73564265462d0cdb57f372105ecdbb9d736c408b2cde9c2cbbaca4fc587c3cd35ef3a7af39a7e1e2bf96ddc903ebd42d3f",
+    "/root/.npm/_cacache/content-v2/sha512/c5/71/0f35bede1343d1948e2c3878a331985f0614234bc84b746d0adc2a0962891f0091d2add73fabc47c86a8d05d81ff1fcfac5bc42dfcf0baaa40c191f23d97",
+    "/root/.npm/_cacache/content-v2/sha512/a0/63/00806a107415db66a346d197b9e821e30d9d480d83b0198c588cee4a2d2973e4788d43db9d217b0f67ad5559a1c66795d6fe3ca39abeaddb1cf68c65706d",
+    "/root/.npm/_cacache/content-v2/sha512/22/7c/c7bb535a48e95060264488f7bed2c54e2608c4c6cf15cadd6bdd5dcd29ed43e5a194dabb0ffafce84b86c3a54684cd10b1eabec993596685139df38d9eb0",
+    "/root/.npm/_cacache/content-v2/sha512/a2/39/9e374a9dfb2d23b3312da18e3caf43deab97703049089423aee90e5fe3595f92cc17b8ab58ae18284e92e7c887079b6e1486ac7ee53aa6d889d2c0b844e9",
+    "/root/.npm/_cacache/content-v2/sha512/b9/5d/903963f69d6ceccb668ca7c69189b862f5d9731791e0879487681f4e893184c834e2249cb1d2ecb9d505ddc966ed00736e6b85c9cd429c6b73b3294777bc",
+    "/root/.npm/_cacache/content-v2/sha512/80/51/47a72a1a59b7ab4eea6e4d33d6b4670be06a8984741a9c7e391dd04f3ea48a255f35f415b30f87d4bae16b374f2a16d8f8d598143e7d95dca8b27476bc09",
+    "/root/.npm/_cacache/content-v2/sha512/ab/4b/3d2a465ef0d995cfc1233f75b40818367321daa9bc4d66a3af6ca7479d87356bdfc6a86e02d4e8bf34ea2905c7120bfc9fef5e9633c19e190830c4094989",
+    "/root/.npm/_cacache/content-v2/sha512/f6/de/212ac1c9abd79cae4619fa7ab3ad943e8c3611a0f863f4b4baa4fad4987d59cf939ab36b393ed0ef555802f69ffdc7b83af1a17d72d48e31e8f289f088ce",
+    "/root/.npm/_cacache/content-v2/sha512/44/7c/4c2e9f659ca1c61d19e0f5016144231b600715a67ebdb2648672addfdfac638155564e18f8aaa2db4cb96aed2b23f01f9f210d44b8210623694ab3241e23",
+    "/root/.npm/_cacache/content-v2/sha512/4e/f3/f5f2c5f9537317a071d25197a7fc56a068d4c424e6f26fc3a59c970d6ea37a531fe80b0609ac78423b38b7d5b22dc96fc47f3d480e7443290db78f866ebc",
+    "/root/.npm/_cacache/content-v2/sha512/0d/ec/35a24be133f4907086b6adc82e8cd9dd67053c56749aa4381dc6562807ce19969003e3753a28b005a98a35ef29121461cd3eb834aabcb46cff8625df6fed",
+    "/root/.npm/_cacache/content-v2/sha512/6a/9d/044630e054af367767d01c5d40d5a5e063c49a5602d5abd05949a48a14408ce9c3a49173ff1c577e731d7df30197ff15a4380c47df80cea9a722d84489e8",
+    "/root/.npm/_cacache/content-v2/sha512/fd/fa/defc2a36952304decfdf09576a8f52c18af40384463c03097ad9ceaadb6393be9365b0aea4766bd230d08885aa3da02b5d0093afc7c3b6e07a6467840f6b",
+    "/root/.npm/_cacache/content-v2/sha512/fd/80/d0269cd2308147f5ecb0ddaea41852d4e4554c3c61ca4577b5bc0d16a3fc00a64148de3dd6288a0ba3969311085c3d1e667fcfba38ea9e8e6d6d05ffeb86",
+    "/root/.npm/_cacache/content-v2/sha512/fd/d3/906e85a7911d5c8e6f3c5f21ff7064a2bc408683242edfcd78f9b35402ae70002402f186bf095881f56029bd62791f26bf24941099478114e663f0c2e318",
+    "/root/.npm/_cacache/content-v2/sha512/4d/63/5b94832d44e2a96dc2a8c309e4136777da79d5b91f6727600a005c43560c62fe9a5b06b83007b9a85ebde194ef488e5b3134b4e0f7be8828d9f3e6c9c4fe",
+    "/root/.npm/_cacache/content-v2/sha512/db/b5/fec5ed921dcb2703f98f481c742dc661ae9af4dbdac48f6c28dae383b5655b1ce38a20c733146b6b972a5d668de42601999b63c3f94c10f698242edaf91b",
+    "/root/.npm/_cacache/content-v2/sha512/6b/ce/4bf59a17b4d01ecb763a67e781596eb9f243bf33047bcc869f90850f50c7f78ac646d0d0acda98d6db0b63c402ae24fc4c02c1d420fe193c6bf4a398324c",
+    "/root/.npm/_cacache/content-v2/sha512/dc/dc/4df3eefc39dcdb4fb0bf5a31acc9f3c0b4968ddc5343b16c6fed8ee6703b13fe83a6816f01a72410145067bd91378fd63649dcf550b14b7b32fb11bdb217",
+    "/root/.npm/_cacache/content-v2/sha512/53/63/3f7ef562255be550c8d4b7bc0432616f86b78da6529d7f6158410e79a142aca76e8e6de66bfff78c71632198a2feb921871361c85101d0a9ac5e60daf8e1",
+    "/root/.npm/_cacache/content-v2/sha512/53/c1/f756596eb25df79c7a7d9f343c9ff1c1736ef4ce021d1905857258e1dca3beaca9a22062f8a380dca4fce2b14cf18d7b09e91f8286e7e72247777b109ddc",
+    "/root/.npm/_cacache/content-v2/sha512/99/32/7a7e72a23da461d6c0130d5becbceaeefba6f6e91504d21fa28c5d2bbd3b730572cec7341b8322316f8e782a7682f4ea429ea390c64ccb135574dbc15766",
+    "/root/.npm/_cacache/content-v2/sha512/62/3d/33d03085af96cd978ac255c5d70e390ee19beae377f43d6b7621c98f576111c13f38f1de3e0606800ecb4ed45ba419dbb8433d48b0be3cffeae6fa13e33d",
+    "/root/.npm/_cacache/content-v2/sha512/12/71/29b2df5e55f6d47951b2afa7edf5ec9e64ce4aacdb4c201e0e7d9d179a13b49ef48e6d3ee916f8db6cee0ed4effde48a5952f2890c86a733942db004d298",
+    "/root/.npm/_cacache/content-v2/sha512/a3/8c/5174de32a5c909010d5519210e6975f5d16219641c602d2441c76707568a901b13cbc6c961941d5c1ac0bf71d9880b146c74edda9e81c81e262a37473d04",
+    "/root/.npm/_cacache/content-v2/sha512/03/dc/4e98045cb6652f1eb063e461b31808a0b19167a84e2495de68a6b5f73f23db91500b5788f005cd7b80f66b8523af9d741cf35844f4aed2da10d40a089a94",
+    "/root/.npm/_cacache/content-v2/sha512/b3/ec/3eac15a7a533304856da134517b11960ee15381637a4294e1ec808a1e53f2726e3594f59cdb2c917a7199ea922bd53390197a5204659ca73c873f0812a3b",
+    "/root/.npm/_cacache/content-v2/sha512/89/f2/b40a08c02e87d2e5b92b713cb845a43d571d8a9dffde2de20ef8d6acc101291f551b96bb5348222f37bd6a40332ad0f790fd248fa23bc4269f6fbef7ebfb",
+    "/root/.npm/_cacache/content-v2/sha512/95/56/fc5fd06c3d5b87d0ce0129e4bdd6d5c0989bc28d0e5423201b4056b190a1b25052b644f921c1a152407f2f6e9975776ddebbf2011fe77054c1d66aaf40e4",
+    "/root/.npm/_cacache/content-v2/sha512/ad/b5/1e484cb8d3c49f61a66d3c62f3a655d9ae9cd8b18525f4602940b3cd99e3f19684e66c568caa54280022c0744e5f37cb39774c8f5238683da56d91d1cd0f",
+    "/root/.npm/_cacache/content-v2/sha512/93/d5/dae12350c33186e6b4eb04f57f5a1b3b93622798bd808a4b60e419bf7ffeb7016b2d54222d0bf4bfaa08bf31356f187634ae503fc48e4d007ac6b7331b2c",
+    "/root/.npm/_cacache/content-v2/sha512/5a/75/9ca28f1083236ac34f1c03173654e943c6cfa335fd5694608e8183f15e03a79b184f09e0d0b89a0853d5453849b0afb753184120efdda00597fba58301b9",
+    "/root/.npm/_cacache/content-v2/sha512/90/0a/2f647831af2a9bd314c5cfb39308fc5b6acf140534f008385fae568d79ca75ff3eb170c7e9e4f5610f1b16ee338d1f20c5d74fdc729df4331036fbae8627",
+    "/root/.npm/_cacache/content-v2/sha512/90/7c/6bdb366962d766acdd6a0e3aeb5ff675ad1d641bc0f1fa09292b51b87979af5ecc26704d614d6056614ce5ada630d7fc99a7a62e0d8efb62dbdb3747660c",
+    "/root/.npm/_cacache/content-v2/sha512/ef/ef/9d161b5cc77df9dee05aabc0c347836ec417ad0730bb6503a19934089c711de9b4ab5dd884cb30af1b4ed9e3851874b4a1594c97b7933fca1cfc7a471bd4",
+    "/root/.npm/_cacache/content-v2/sha512/75/9e/6192af090bd07f199e8ceab8e23bec672609a5371e082e99a79eaac9315a9c3177c4ba43d38d2e98f2aa2d394378d348e6217ab8327de23ee3377ea0332a",
+    "/root/.npm/_cacache/content-v2/sha512/ec/e6/9648d61f3267bec484430eec267dfd1873c556455325d4e0652cf8b5550f03b8256432c20399d4bbc06e9d16ae8e2b97143acf17732808372685686612fc",
+    "/root/.npm/_cacache/content-v2/sha512/65/7f/cf666fa7f6ff78c9f2ff73587881b12a1df8ea5e1943a2da8aca6aaa21323a9752d52d54f1fba0f35df5f9d3d2df0c8c36aba767fd6608824e549a2812b2",
+    "/root/.npm/_cacache/content-v2/sha512/48/16/94ea7861fac5f16f4e6bd881c029fc6747fd4fbba32ab4761a7b0335058e95e71ccec4e93ee32a163bb59f79ec991b5880ac513afc33bfee22d8314b8e26",
+    "/root/.npm/_cacache/content-v2/sha512/d4/8b/9b19d9a5bb074dc0365ef4d9960366e39c92e714a3b854e19cac0ee9d473970f5065798c769d410c51900d6060fb7788f42f577b48546f509636fc315f52",
+    "/root/.npm/_cacache/content-v2/sha512/08/0f/4a1c1a1addf399a9b87cc508e1ec534a0863ca27df320997776aa98281c959c9425fd7dca1d8984f4bb2785c1c4ffd84a0ae4d8c001b63439137b1341f2d",
+    "/root/.npm/_cacache/content-v2/sha512/2f/98/b32aefacccd0af701d2a2620da51973892fc931665fbc26e5e89cac30481e06a72844f210757040b5f5aa4a1270b269bc04da4acea195bc3cfabd47bc482",
+    "/root/.npm/_cacache/content-v2/sha512/9d/31/e6ea04d3d5fff526c52b60c93a1629ee65b479cba54ebf4e39c092b9611aa69de4ca6cc19da1c026eeae66a0414eb3768d1514cb6f9deb2441b4343d6d2e",
+    "/root/.npm/_cacache/content-v2/sha512/61/e2/b448d4f009a79a64745e967fb291ee151b41d61c11296823d01d0971b1dd4395f081b6fcd9bbcde4d06466b2b55395a3572642409f1319862f0dc4682437",
+    "/root/.npm/_cacache/content-v2/sha512/f1/5c/c82e261047a22ae470d4e4d0ca741989e7a78e2466e0ecf78b7718194d5682720bb31d06463b71fb7d070b8a6a1e3abe13dcc42505284ef20ac1aa1dc91f",
+    "/root/.npm/_cacache/content-v2/sha512/e4/72/999067993502024694a14d1ebb810f8f6fdb00021af2cc8f6367f0a0b2c64810aded44281f9350b676f10e25cde9bedb401b824a0f18d89617d765a81a98",
+    "/root/.npm/_cacache/content-v2/sha512/97/8e/9e8b4b79272d83a9327ad08ec99c186b7457f24648512df443a623dc82bb520f7a191d603adb69d4a3789d1a3d805c0b7eceafdd7ac2c20be408493bc2a1",
+    "/root/.npm/_cacache/content-v2/sha512/97/4e/866637b18ef8785fcf7a74dd30b8af04a389742bc34eb9ef018130869d9eb2f96d82f0b61acbe566e7b9db5fe486fac3096e9c6b94d6486cb61ff4dccc21",
+    "/root/.npm/_cacache/content-v2/sha512/97/66/85cb98c02e19e21b91e0aab0fa8d72e2feb516acabea37fa89c7aca826c80a85b95577e8aaa94e110976af9bf8cf8adc83a394c2bca327a632a73ab8b2d3",
+    "/root/.npm/_cacache/content-v2/sha512/26/a2/fa3091b4b24fc190865aeec2d7523b5ff71a123452f078d32e0a69a0705f50e2ac64b3d6a868ce264cb55d9f3643ed30ed62538502c1956e02b1a1bdfb4d",
+    "/root/.npm/_cacache/content-v2/sha512/d3/0b/1a93c46d80602bf545926d50e024765c52a312be270772f699bf531b30cecc086816e119ffd77ec9d4c1d06f060f730606c53fc8a9e84577e51b62e8fbf3",
+    "/root/.npm/_cacache/content-v2/sha512/c1/92/43c2285195b3f6bc1d21ee9216ec801c693d57275e27cac6afe6c8435a70ad7ad46be9e011871db42030fc844a80ff3caa59d4a3515ba6e16db32df5d326",
+    "/root/.npm/_cacache/content-v2/sha512/5b/0f/fd7aeeca2037417ddc43f06e2bff8f44f62ea72fa9c5f5c6d75dd33dc3e16ccadd63cbb2f0797e82cb0e2b58fcb24dedc7a45dba48d908c76f3c47646590",
+    "/root/.npm/_cacache/content-v2/sha512/3a/77/520ce46f468f06d8fca1344008fa1f4eec8fd70f0979b8826d48395dfa12057f36ecac410792dab8fd048d3e4e7a3a05f5c0053fb1cbc9f5b2396841eb9b",
+    "/root/.npm/_cacache/content-v2/sha512/7a/cf/783379d321fb043e2b1169f6a4f870cb7c75e7281855def5397aa3dc4b77e5216a9cc495a05c75e27b2dd8ae968db1a9d8e5e8b55686046cece28eeabd04",
+    "/root/.npm/_cacache/content-v2/sha512/7a/ad/7e4fbe45748c0f4e207c5902d5dca8a2d130c0a87b02d1b690b5ba4f4b96f38127365211a8bb2d7417179dc0a5db0bf3eb9b61600e1a00470c0a0dddf287",
+    "/root/.npm/_cacache/content-v2/sha512/bb/dd/52b1573fa01e4e3046c9753e3db575afd41fbcce8cc4be173dc82a2de8c2a4dd8339731b5ec9b7fe881c99743647ee684b317670af238e03e116bc93eaca",
+    "/root/.npm/_cacache/content-v2/sha512/0a/42/a12ab1ae277461f7db490b36d361b2db9754b93630d8505bededcb870696bc1b2b56c36505f0c14d9b0a57db6e4eefac60b0929a9c28f8b581e45bb5848f",
+    "",
+    "181M\t/root",
+    "4.0K\t/root/.bashrc",
+    "6.5M\t/root/.cache",
+    "64M\t/root/.config",
+    "300K\t/root/.local",
+    "111M\t/root/.npm",
+    "4.0K\t/root/.profile",
+    "12K\t/root/work"
+  ],
+  "stderrTail": ""
+}

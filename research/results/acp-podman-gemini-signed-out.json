@@ -1,0 +1,223 @@
+{
+  "agent": "gemini",
+  "command": "gemini --acp",
+  "engine": "podman 5.4.2",
+  "fakeKey": false,
+  "initializeMs": 2606,
+  "initialize": {
+    "protocolVersion": 1,
+    "authMethods": [
+      {
+        "id": "oauth-personal",
+        "name": "Log in with Google",
+        "description": "Log in with your Google account"
+      },
+      {
+        "id": "gemini-api-key",
+        "name": "Gemini API key",
+        "description": "Use an API key with Gemini Developer API",
+        "_meta": {
+          "api-key": {
+            "provider": "google"
+          }
+        }
+      },
+      {
+        "id": "vertex-ai",
+        "name": "Vertex AI",
+        "description": "Use an API key with Vertex AI GenAI API"
+      },
+      {
+        "id": "gateway",
+        "name": "AI API Gateway",
+        "description": "Use a custom AI API Gateway",
+        "_meta": {
+          "gateway": {
+            "protocol": "google",
+            "restartRequired": "false"
+          }
+        }
+      }
+    ],
+    "agentInfo": {
+      "name": "gemini-cli",
+      "title": "Gemini CLI",
+      "version": "0.69.0"
+    },
+    "agentCapabilities": {
+      "loadSession": true,
+      "promptCapabilities": {
+        "image": true,
+        "audio": true,
+        "embeddedContext": true
+      },
+      "mcpCapabilities": {
+        "http": true,
+        "sse": true
+      }
+    }
+  },
+  "sessionNewError": {
+    "message": "Gemini API key is missing or not configured.",
+    "code": -32000
+  },
+  "sessionLoadUnknownError": {
+    "message": "Internal error",
+    "code": -32603,
+    "data": {
+      "details": "Invalid session identifier \"00000000-0000-4000-8000-000000000000\".\n  Searched for sessions in /root/.gemini/tmp/work/chats.\n  Use --list-sessions to see available sessions, then use --resume {number}, --resume {uuid}, or --resume latest."
+    }
+  },
+  "permissionRequests": [],
+  "updates": [],
+  "exitsOnStdinEof": true,
+  "exitCode": 0,
+  "stderr": "Skipping project agents due to untrusted folder. To enable, ensure that the project root is trusted.\nRipgrep is not available. Falling back to GrepTool.\nProject hooks disabled because the folder is not trusted.\nError handling request {\n  jsonrpc: '2.0',\n  id: 1,\n  method: 'session/new',\n  params: { cwd: '/root/work', mcpServers: [] }\n} {\n  code: -32000,\n  message: 'Gemini API key is missing or not configured.',\n  data: undefined\n}\nError handling request {\n  jsonrpc: '2.0',\n  id: 2,\n  method: 'session/load',\n  params: {\n    sessionId: '00000000-0000-4000-8000-000000000000',\n    cwd: '/root/work',\n    mcpServers: []\n  }\n} {\n  code: -32603,\n  message: 'Internal error',\n  data: {\n    details: 'Invalid session identifier \"00000000-0000-4000-8000-000000000000\".\\n' +\n      '  Searched for sessions in /root/.gemini/tmp/work/chats.\\n' +\n      '  Use --list-sessions to see available sessions, then use --resume {number}, --resume {uuid}, or --resume latest.'\n  }\n}\n",
+  "transcript": [
+    {
+      "dir": "client->agent",
+      "t": 41,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {
+            "fs": {
+              "readTextFile": true,
+              "writeTextFile": true
+            },
+            "terminal": true,
+            "auth": {
+              "terminal": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "clientInfo": {
+            "name": "kozmo-research",
+            "version": "0.0.0"
+          }
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 2605,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "result": {
+          "protocolVersion": 1,
+          "authMethods": [
+            {
+              "id": "oauth-personal",
+              "name": "Log in with Google",
+              "description": "Log in with your Google account"
+            },
+            {
+              "id": "gemini-api-key",
+              "name": "Gemini API key",
+              "description": "Use an API key with Gemini Developer API",
+              "_meta": {
+                "api-key": {
+                  "provider": "google"
+                }
+              }
+            },
+            {
+              "id": "vertex-ai",
+              "name": "Vertex AI",
+              "description": "Use an API key with Vertex AI GenAI API"
+            },
+            {
+              "id": "gateway",
+              "name": "AI API Gateway",
+              "description": "Use a custom AI API Gateway",
+              "_meta": {
+                "gateway": {
+                  "protocol": "google",
+                  "restartRequired": "false"
+                }
+              }
+            }
+          ],
+          "agentInfo": {
+            "name": "gemini-cli",
+            "title": "Gemini CLI",
+            "version": "0.69.0"
+          },
+          "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {
+              "image": true,
+              "audio": true,
+              "embeddedContext": true
+            },
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "dir": "client->agent",
+      "t": 2606,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session/new",
+        "params": {
+          "cwd": "/root/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 2713,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": {
+          "code": -32000,
+          "message": "Gemini API key is missing or not configured."
+        }
+      }
+    },
+    {
+      "dir": "client->agent",
+      "t": 2713,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/load",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000000",
+          "cwd": "/root/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 2719,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "error": {
+          "code": -32603,
+          "message": "Internal error",
+          "data": {
+            "details": "Invalid session identifier \"00000000-0000-4000-8000-000000000000\".\n  Searched for sessions in /root/.gemini/tmp/work/chats.\n  Use --list-sessions to see available sessions, then use --resume {number}, --resume {uuid}, or --resume latest."
+          }
+        }
+      }
+    }
+  ]
+}

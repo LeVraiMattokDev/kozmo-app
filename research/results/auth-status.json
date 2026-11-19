@@ -1,0 +1,159 @@
+{
+  "claude": {
+    "signed-out": {
+      "authCapabilities": {
+        "logout": {},
+        "status": {}
+      },
+      "metaAuthStatus": {},
+      "acpAuthStatus": {
+        "state": "unauthenticated"
+      },
+      "cliCheck": "{\n  \"loggedIn\": false,\n  \"authMethod\": \"none\",\n  \"apiProvider\": \"firstParty\",\n  \"analyticsDisabled\": true,\n  \"projectsDirectory\": \"/root/.claude/projects\",\n  \"configDirectory\": \"/root/.claude\",\n  \"loginExpiresAt\": null,\n  \"consoleProfileSignInOffered\": true\n}\nexit=1"
+    },
+    "fake CLAUDE_CODE_OAUTH_TOKEN": {
+      "authCapabilities": {
+        "logout": {},
+        "status": {}
+      },
+      "metaAuthStatus": {},
+      "acpAuthStatus": {
+        "state": "authenticated",
+        "accounts": [
+          {
+            "label": "Claude subscription",
+            "active": true,
+            "description": "OAuth token",
+            "_meta": {
+              "claudeCode": {
+                "kind": "account",
+                "detail": "OAuth token"
+              }
+            }
+          }
+        ]
+      },
+      "cliCheck": "{\n  \"loggedIn\": true,\n  \"authMethod\": \"oauth_token\",\n  \"apiProvider\": \"firstParty\",\n  \"analyticsDisabled\": true,\n  \"projectsDirectory\": \"/root/.claude/projects\",\n  \"configDirectory\": \"/root/.claude\",\n  \"loginExpiresAt\": null,\n  \"consoleProfileSignInOffered\": true\n}\nexit=0"
+    },
+    "fake ANTHROPIC_API_KEY": {
+      "authCapabilities": {
+        "logout": {},
+        "status": {}
+      },
+      "metaAuthStatus": {},
+      "acpAuthStatus": {
+        "state": "authenticated",
+        "accounts": [
+          {
+            "label": "Anthropic API key",
+            "active": true,
+            "description": "ANTHROPIC_API_KEY",
+            "_meta": {
+              "claudeCode": {
+                "kind": "api_key",
+                "detail": "ANTHROPIC_API_KEY"
+              }
+            }
+          }
+        ]
+      },
+      "cliCheck": "{\n  \"loggedIn\": true,\n  \"authMethod\": \"api_key\",\n  \"apiProvider\": \"firstParty\",\n  \"analyticsDisabled\": true,\n  \"projectsDirectory\": \"/root/.claude/projects\",\n  \"configDirectory\": \"/root/.claude\",\n  \"loginExpiresAt\": null,\n  \"consoleProfileSignInOffered\": true,\n  \"apiKeySource\": \"ANTHROPIC_API_KEY\"\n}\nexit=0"
+    }
+  },
+  "codex": {
+    "signed-out": {
+      "authCapabilities": {
+        "logout": {}
+      },
+      "metaAuthStatus": {},
+      "acpAuthStatus": {
+        "message": "\"Method not found\": auth/status",
+        "code": -32601,
+        "data": {
+          "method": "auth/status"
+        }
+      },
+      "cliCheck": "exit=1\nNot logged in"
+    },
+    "fake OPENAI_API_KEY": {
+      "authCapabilities": {
+        "logout": {}
+      },
+      "metaAuthStatus": {},
+      "acpAuthStatus": {
+        "message": "\"Method not found\": auth/status",
+        "code": -32601,
+        "data": {
+          "method": "auth/status"
+        }
+      },
+      "cliCheck": "exit=1\nNot logged in"
+    }
+  },
+  "opencode": {
+    "signed-out": {
+      "authCapabilities": null,
+      "metaAuthStatus": null,
+      "acpAuthStatus": {
+        "message": "\"Method not found\": auth/status",
+        "code": -32601,
+        "data": {
+          "method": "auth/status"
+        }
+      },
+      "cliCheck": "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n\nexit=0"
+    },
+    "fake ANTHROPIC_API_KEY": {
+      "authCapabilities": null,
+      "metaAuthStatus": null,
+      "acpAuthStatus": {
+        "message": "\"Method not found\": auth/status",
+        "code": -32601,
+        "data": {
+          "method": "auth/status"
+        }
+      },
+      "cliCheck": "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n\n┌  Environment\n│\n●  Anthropic ANTHROPIC_API_KEY\n│\n└  1 environment variable\n\nexit=0"
+    }
+  },
+  "pi": {
+    "signed-out": {
+      "authCapabilities": null,
+      "metaAuthStatus": null,
+      "acpAuthStatus": {
+        "message": "\"Method not found\": auth/status",
+        "code": -32601,
+        "data": {
+          "method": "auth/status"
+        }
+      },
+      "cliCheck": "{\"status\":\"not_ready\",\"provider\":\"anthropic\",\"reason\":\"credentials_not_configured\"}\nexit=1"
+    },
+    "fake ANTHROPIC_API_KEY": {
+      "authCapabilities": null,
+      "metaAuthStatus": null,
+      "acpAuthStatus": {
+        "message": "\"Method not found\": auth/status",
+        "code": -32601,
+        "data": {
+          "method": "auth/status"
+        }
+      },
+      "cliCheck": "{\"status\":\"ready\",\"provider\":\"anthropic\",\"authType\":\"api_key\"}\nexit=0"
+    }
+  },
+  "gemini": {
+    "signed-out": {
+      "authCapabilities": null,
+      "metaAuthStatus": null,
+      "acpAuthStatus": {
+        "message": "\"Method not found\": auth/status",
+        "code": -32601,
+        "data": {
+          "method": "auth/status"
+        }
+      },
+      "cliCheck": "no-oauth-file\nexit=0"
+    }
+  }
+}

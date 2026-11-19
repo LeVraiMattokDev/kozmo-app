@@ -1,0 +1,664 @@
+{
+  "agent": "opencode",
+  "command": "opencode acp",
+  "engine": "docker 26.1.5+dfsg1",
+  "fakeKey": true,
+  "initializeMs": 1464,
+  "initialize": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "loadSession": true,
+      "mcpCapabilities": {
+        "http": true,
+        "sse": true
+      },
+      "promptCapabilities": {
+        "embeddedContext": true,
+        "image": true
+      },
+      "sessionCapabilities": {
+        "close": {},
+        "fork": {},
+        "list": {},
+        "resume": {}
+      }
+    },
+    "authMethods": [
+      {
+        "description": "Run `opencode auth login` in the terminal",
+        "name": "Login with opencode",
+        "id": "opencode-login"
+      }
+    ],
+    "agentInfo": {
+      "name": "OpenCode",
+      "version": "1.19.6"
+    }
+  },
+  "sessionNew": {
+    "sessionId": "ses_e0b151cc0ffe0x6uL0pRBC2SCA",
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "opencode/big-pickle",
+        "options": [
+          {
+            "value": "anthropic/claude-fable-5",
+            "name": "Anthropic/Claude Fable 5"
+          },
+          {
+            "value": "anthropic/claude-fable-5-1",
+            "name": "Anthropic/Claude Fable 5.1"
+          },
+          {
+            "value": "anthropic/claude-fable-5-2",
+            "name": "Anthropic/Claude Fable 5.2"
+          },
+          {
+            "value": "anthropic/claude-fable-5-2-fast",
+            "name": "Anthropic/Claude Fable 5.2 Fast"
+          },
+          {
+            "value": "anthropic/claude-haiku-4-5-20251001",
+            "name": "Anthropic/Claude Haiku 4.5"
+          },
+          {
+            "value": "anthropic/claude-haiku-4-5",
+            "name": "Anthropic/Claude Haiku 4.5 (latest)"
+          },
+          {
+            "value": "anthropic/claude-haiku-5-5",
+            "name": "Anthropic/Claude Haiku 5.5"
+          },
+          {
+            "value": "anthropic/claude-opus-4-5-20251101",
+            "name": "Anthropic/Claude Opus 4.5"
+          },
+          {
+            "value": "anthropic/claude-opus-4-5",
+            "name": "Anthropic/Claude Opus 4.5 (latest)"
+          },
+          {
+            "value": "anthropic/claude-opus-4-6",
+            "name": "Anthropic/Claude Opus 4.6"
+          },
+          {
+            "value": "anthropic/claude-opus-4-7",
+            "name": "Anthropic/Claude Opus 4.7"
+          },
+          {
+            "value": "anthropic/claude-opus-4-8",
+            "name": "Anthropic/Claude Opus 4.8"
+          },
+          {
+            "value": "anthropic/claude-opus-4-8-fast",
+            "name": "Anthropic/Claude Opus 4.8 Fast"
+          },
+          {
+            "value": "anthropic/claude-opus-5",
+            "name": "Anthropic/Claude Opus 5"
+          },
+          {
+            "value": "anthropic/claude-opus-5-fast",
+            "name": "Anthropic/Claude Opus 5 Fast"
+          },
+          {
+            "value": "anthropic/claude-opus-5-5",
+            "name": "Anthropic/Claude Opus 5.5"
+          },
+          {
+            "value": "anthropic/claude-opus-5-5-fast",
+            "name": "Anthropic/Claude Opus 5.5 Fast"
+          },
+          {
+            "value": "anthropic/claude-sonnet-4-6",
+            "name": "Anthropic/Claude Sonnet 4.6"
+          },
+          {
+            "value": "anthropic/claude-sonnet-5",
+            "name": "Anthropic/Claude Sonnet 5"
+          },
+          {
+            "value": "anthropic/claude-sonnet-5-5",
+            "name": "Anthropic/Claude Sonnet 5.5"
+          },
+          {
+            "value": "opencode/beam-free",
+            "name": "OpenCode/Beam Free"
+          },
+          {
+            "value": "opencode/big-pickle",
+            "name": "OpenCode/Big Pickle"
+          },
+          {
+            "value": "opencode/deepseek-v4.1-flash-free",
+            "name": "OpenCode/DeepSeek V4.1 Flash Free"
+          },
+          {
+            "value": "opencode/flint-40b-free",
+            "name": "OpenCode/Flint 40B Free"
+          },
+          {
+            "value": "opencode/hy4-flash-free",
+            "name": "OpenCode/Hy4 flash Free"
+          },
+          {
+            "value": "opencode/iceman-free",
+            "name": "OpenCode/Iceman Free"
+          },
+          {
+            "value": "opencode/inkling-2-small-free",
+            "name": "OpenCode/Inkling 2 Small Free"
+          },
+          {
+            "value": "opencode/longcat-2.5-free",
+            "name": "OpenCode/LongCat 2.5 Free"
+          },
+          {
+            "value": "opencode/mimo-v2.6-flash-free",
+            "name": "OpenCode/MiMo-V2.6-Flash Free"
+          },
+          {
+            "value": "opencode/nemotron-3.5-lightning-free",
+            "name": "OpenCode/Nemotron 3.5 Lightning Free"
+          },
+          {
+            "value": "opencode/nemotron-3.5-super-vl-free",
+            "name": "OpenCode/Nemotron 3.5 Super VL Free"
+          },
+          {
+            "value": "opencode/tidepool-alpha-free",
+            "name": "OpenCode/Tidepool Alpha Free"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Session Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "build",
+        "options": [
+          {
+            "value": "build",
+            "name": "build",
+            "description": "The default agent. Executes tools based on configured permissions."
+          },
+          {
+            "value": "plan",
+            "name": "plan",
+            "description": "Plan mode. Disallows all edit tools."
+          }
+        ]
+      }
+    ]
+  },
+  "prompt": {
+    "stopReason": "end_turn",
+    "usage": {
+      "inputTokens": 173,
+      "outputTokens": 4,
+      "totalTokens": 7601,
+      "cachedReadTokens": 7424
+    },
+    "_meta": {}
+  },
+  "sessionLoadUnknownError": {
+    "message": "Internal error: OpenCode service failure",
+    "code": -32603,
+    "data": {
+      "service": "session"
+    }
+  },
+  "permissionRequests": [],
+  "updates": [
+    {
+      "sessionUpdate": "available_commands_update",
+      "availableCommands": [
+        {
+          "name": "customize-opencode",
+          "description": "Use ONLY when the user is editing or creating opencode's own configuration: opencode.json, opencode.jsonc, files under .opencode/, or files under ~/.config/opencode/. Also use when creating or fixing opencode agents, subagents, skills, plugins, MCP servers, or permission rules. Do not use for the user's own application code, or for any project that is not configuring opencode itself."
+        },
+        {
+          "name": "init",
+          "description": "guided AGENTS.md setup"
+        },
+        {
+          "name": "review",
+          "description": "review changes [commit|branch|pr], defaults to uncommitted"
+        }
+      ]
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "msg_1f4eae36c001i21LWGtag4AmaS",
+      "content": {
+        "type": "text",
+        "text": "p"
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "msg_1f4eae36c001i21LWGtag4AmaS",
+      "content": {
+        "type": "text",
+        "text": "ong"
+      }
+    },
+    {
+      "sessionUpdate": "usage_update",
+      "used": 7597,
+      "size": 200000,
+      "cost": {
+        "amount": 0,
+        "currency": "USD"
+      }
+    }
+  ],
+  "exitsOnStdinEof": true,
+  "exitCode": 0,
+  "stderr": "Error handling request {\n  jsonrpc: \"2.0\",\n  id: 3,\n  method: \"session/load\",\n  params: {\n    sessionId: \"00000000-0000-4000-8000-000000000000\",\n    cwd: \"/root/work\",\n    mcpServers: [],\n  },\n} {\n  code: -32603,\n  message: \"Internal error: OpenCode service failure\",\n  data: {\n    service: \"session\",\n  },\n}\n",
+  "transcript": [
+    {
+      "dir": "client->agent",
+      "t": 3,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {
+            "fs": {
+              "readTextFile": true,
+              "writeTextFile": true
+            },
+            "terminal": true,
+            "auth": {
+              "terminal": true
+            }
+          },
+          "clientInfo": {
+            "name": "kozmo-research",
+            "version": "0.0.0"
+          }
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 1464,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": true,
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            },
+            "promptCapabilities": {
+              "embeddedContext": true,
+              "image": true
+            },
+            "sessionCapabilities": {
+              "close": {},
+              "fork": {},
+              "list": {},
+              "resume": {}
+            }
+          },
+          "authMethods": [
+            {
+              "description": "Run `opencode auth login` in the terminal",
+              "name": "Login with opencode",
+              "id": "opencode-login"
+            }
+          ],
+          "agentInfo": {
+            "name": "OpenCode",
+            "version": "1.19.6"
+          }
+        }
+      }
+    },
+    {
+      "dir": "client->agent",
+      "t": 1465,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session/new",
+        "params": {
+          "cwd": "/root/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 2153,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "sessionId": "ses_e0b151cc0ffe0x6uL0pRBC2SCA",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "opencode/big-pickle",
+              "options": [
+                {
+                  "value": "anthropic/claude-fable-5",
+                  "name": "Anthropic/Claude Fable 5"
+                },
+                {
+                  "value": "anthropic/claude-fable-5-1",
+                  "name": "Anthropic/Claude Fable 5.1"
+                },
+                {
+                  "value": "anthropic/claude-fable-5-2",
+                  "name": "Anthropic/Claude Fable 5.2"
+                },
+                {
+                  "value": "anthropic/claude-fable-5-2-fast",
+                  "name": "Anthropic/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "anthropic/claude-haiku-4-5-20251001",
+                  "name": "Anthropic/Claude Haiku 4.5"
+                },
+                {
+                  "value": "anthropic/claude-haiku-4-5",
+                  "name": "Anthropic/Claude Haiku 4.5 (latest)"
+                },
+                {
+                  "value": "anthropic/claude-haiku-5-5",
+                  "name": "Anthropic/Claude Haiku 5.5"
+                },
+                {
+                  "value": "anthropic/claude-opus-4-5-20251101",
+                  "name": "Anthropic/Claude Opus 4.5"
+                },
+                {
+                  "value": "anthropic/claude-opus-4-5",
+                  "name": "Anthropic/Claude Opus 4.5 (latest)"
+                },
+                {
+                  "value": "anthropic/claude-opus-4-6",
+                  "name": "Anthropic/Claude Opus 4.6"
+                },
+                {
+                  "value": "anthropic/claude-opus-4-7",
+                  "name": "Anthropic/Claude Opus 4.7"
+                },
+                {
+                  "value": "anthropic/claude-opus-4-8",
+                  "name": "Anthropic/Claude Opus 4.8"
+                },
+                {
+                  "value": "anthropic/claude-opus-4-8-fast",
+                  "name": "Anthropic/Claude Opus 4.8 Fast"
+                },
+                {
+                  "value": "anthropic/claude-opus-5",
+                  "name": "Anthropic/Claude Opus 5"
+                },
+                {
+                  "value": "anthropic/claude-opus-5-fast",
+                  "name": "Anthropic/Claude Opus 5 Fast"
+                },
+                {
+                  "value": "anthropic/claude-opus-5-5",
+                  "name": "Anthropic/Claude Opus 5.5"
+                },
+                {
+                  "value": "anthropic/claude-opus-5-5-fast",
+                  "name": "Anthropic/Claude Opus 5.5 Fast"
+                },
+                {
+                  "value": "anthropic/claude-sonnet-4-6",
+                  "name": "Anthropic/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "anthropic/claude-sonnet-5",
+                  "name": "Anthropic/Claude Sonnet 5"
+                },
+                {
+                  "value": "anthropic/claude-sonnet-5-5",
+                  "name": "Anthropic/Claude Sonnet 5.5"
+                },
+                {
+                  "value": "opencode/beam-free",
+                  "name": "OpenCode/Beam Free"
+                },
+                {
+                  "value": "opencode/big-pickle",
+                  "name": "OpenCode/Big Pickle"
+                },
+                {
+                  "value": "opencode/deepseek-v4.1-flash-free",
+                  "name": "OpenCode/DeepSeek V4.1 Flash Free"
+                },
+                {
+                  "value": "opencode/flint-40b-free",
+                  "name": "OpenCode/Flint 40B Free"
+                },
+                {
+                  "value": "opencode/hy4-flash-free",
+                  "name": "OpenCode/Hy4 flash Free"
+                },
+                {
+                  "value": "opencode/iceman-free",
+                  "name": "OpenCode/Iceman Free"
+                },
+                {
+                  "value": "opencode/inkling-2-small-free",
+                  "name": "OpenCode/Inkling 2 Small Free"
+                },
+                {
+                  "value": "opencode/longcat-2.5-free",
+                  "name": "OpenCode/LongCat 2.5 Free"
+                },
+                {
+                  "value": "opencode/mimo-v2.6-flash-free",
+                  "name": "OpenCode/MiMo-V2.6-Flash Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-lightning-free",
+                  "name": "OpenCode/Nemotron 3.5 Lightning Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-super-vl-free",
+                  "name": "OpenCode/Nemotron 3.5 Super VL Free"
+                },
+                {
+                  "value": "opencode/tidepool-alpha-free",
+                  "name": "OpenCode/Tidepool Alpha Free"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Session Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "build",
+              "options": [
+                {
+                  "value": "build",
+                  "name": "build",
+                  "description": "The default agent. Executes tools based on configured permissions."
+                },
+                {
+                  "value": "plan",
+                  "name": "plan",
+                  "description": "Plan mode. Disallows all edit tools."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 2153,
+      "msg": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_e0b151cc0ffe0x6uL0pRBC2SCA",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "customize-opencode",
+                "description": "Use ONLY when the user is editing or creating opencode's own configuration: opencode.json, opencode.jsonc, files under .opencode/, or files under ~/.config/opencode/. Also use when creating or fixing opencode agents, subagents, skills, plugins, MCP servers, or permission rules. Do not use for the user's own application code, or for any project that is not configuring opencode itself."
+              },
+              {
+                "name": "init",
+                "description": "guided AGENTS.md setup"
+              },
+              {
+                "name": "review",
+                "description": "review changes [commit|branch|pr], defaults to uncommitted"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "dir": "client->agent",
+      "t": 2155,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "ses_e0b151cc0ffe0x6uL0pRBC2SCA",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Reply with the single word: pong"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 5002,
+      "msg": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_e0b151cc0ffe0x6uL0pRBC2SCA",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_1f4eae36c001i21LWGtag4AmaS",
+            "content": {
+              "type": "text",
+              "text": "p"
+            }
+          }
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 5002,
+      "msg": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_e0b151cc0ffe0x6uL0pRBC2SCA",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_1f4eae36c001i21LWGtag4AmaS",
+            "content": {
+              "type": "text",
+              "text": "ong"
+            }
+          }
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 5206,
+      "msg": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_e0b151cc0ffe0x6uL0pRBC2SCA",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 7597,
+            "size": 200000,
+            "cost": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 5211,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 173,
+            "outputTokens": 4,
+            "totalTokens": 7601,
+            "cachedReadTokens": 7424
+          },
+          "_meta": {}
+        }
+      }
+    },
+    {
+      "dir": "client->agent",
+      "t": 5211,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "session/load",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000000",
+          "cwd": "/root/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 5220,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32603,
+          "message": "Internal error: OpenCode service failure",
+          "data": {
+            "service": "session"
+          }
+        }
+      }
+    }
+  ]
+}

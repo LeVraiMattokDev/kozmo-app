@@ -11,7 +11,7 @@
 //                      agent does (elicitations, errors). The sign-in is never completed: any
 //                      elicitation is answered with "cancel" after it has been recorded.
 //   Needs the tools volume from: node research/bootstrap-measure.mjs <engine> --keep
-// Writes research/out/acp-<agent>-<signed-out|fake-key>.json (full JSON-RPC transcript).
+// Writes research/results/acp-<agent>-<signed-out|fake-key>.json (full JSON-RPC transcript).
 import fs from 'node:fs';
 import path from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
@@ -34,7 +34,7 @@ const authMethod = authIdx >= 0 ? args[authIdx + 1] : null;
 const only = args.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--auth');
 const stopService = engineName === 'podman' ? await ensurePodmanService() : () => {};
 const e = await connect(engineName);
-const outDir = path.join(REPO, 'research/out');
+const outDir = path.join(REPO, 'research/results');
 fs.mkdirSync(outDir, { recursive: true });
 
 const HOME = `${PREFIX}home-acp`;

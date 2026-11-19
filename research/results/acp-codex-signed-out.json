@@ -1,0 +1,229 @@
+{
+  "agent": "codex",
+  "command": "codex-acp",
+  "engine": "docker 26.1.5+dfsg1",
+  "fakeKey": false,
+  "initializeMs": 1206,
+  "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+      "name": "@agentclientprotocol/codex-acp",
+      "title": "Codex",
+      "version": "2.8.0"
+    },
+    "agentCapabilities": {
+      "auth": {
+        "logout": {}
+      },
+      "providers": {},
+      "loadSession": true,
+      "promptCapabilities": {
+        "embeddedContext": true,
+        "image": true
+      },
+      "sessionCapabilities": {
+        "resume": {},
+        "list": {},
+        "close": {},
+        "delete": {},
+        "fork": {},
+        "title": {},
+        "additionalDirectories": {},
+        "systemPrompt": {}
+      },
+      "mcpCapabilities": {
+        "acp": true,
+        "http": true,
+        "sse": false
+      },
+      "_meta": {
+        "authStatus": {}
+      }
+    },
+    "authMethods": [
+      {
+        "id": "api-key",
+        "name": "API Key",
+        "description": "Use an API key to authenticate",
+        "_meta": {
+          "api-key": {
+            "provider": "openai"
+          }
+        }
+      }
+    ],
+    "_meta": {
+      "steering": {
+        "supported": true
+      }
+    }
+  },
+  "sessionNewError": {
+    "message": "Authentication required",
+    "code": -32000
+  },
+  "sessionLoadUnknownError": {
+    "message": "Authentication required",
+    "code": -32000
+  },
+  "permissionRequests": [],
+  "updates": [],
+  "exitsOnStdinEof": true,
+  "exitCode": 0,
+  "stderr": "",
+  "transcript": [
+    {
+      "dir": "client->agent",
+      "t": 3,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {
+            "fs": {
+              "readTextFile": true,
+              "writeTextFile": true
+            },
+            "terminal": true,
+            "auth": {
+              "terminal": true
+            }
+          },
+          "clientInfo": {
+            "name": "kozmo-research",
+            "version": "0.0.0"
+          }
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 1205,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "result": {
+          "protocolVersion": 1,
+          "agentInfo": {
+            "name": "@agentclientprotocol/codex-acp",
+            "title": "Codex",
+            "version": "2.8.0"
+          },
+          "agentCapabilities": {
+            "auth": {
+              "logout": {}
+            },
+            "providers": {},
+            "loadSession": true,
+            "promptCapabilities": {
+              "embeddedContext": true,
+              "image": true
+            },
+            "sessionCapabilities": {
+              "resume": {},
+              "list": {},
+              "close": {},
+              "delete": {},
+              "fork": {},
+              "title": {},
+              "additionalDirectories": {},
+              "systemPrompt": {}
+            },
+            "mcpCapabilities": {
+              "acp": true,
+              "http": true,
+              "sse": false
+            },
+            "_meta": {
+              "authStatus": {}
+            }
+          },
+          "authMethods": [
+            {
+              "id": "api-key",
+              "name": "API Key",
+              "description": "Use an API key to authenticate",
+              "_meta": {
+                "api-key": {
+                  "provider": "openai"
+                }
+              }
+            }
+          ],
+          "_meta": {
+            "steering": {
+              "supported": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "dir": "client->agent",
+      "t": 1206,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session/new",
+        "params": {
+          "cwd": "/root/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 1261,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": {
+          "code": -32000,
+          "message": "Authentication required"
+        }
+      }
+    },
+    {
+      "dir": "client->agent",
+      "t": 1262,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/load",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000000",
+          "cwd": "/root/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 1270,
+      "msg": {
+        "jsonrpc": "2.0",
+        "method": "_auth/status_update",
+        "params": {
+          "authStatus": {
+            "kind": "none",
+            "label": "Not logged in"
+          }
+        }
+      }
+    },
+    {
+      "dir": "agent->client",
+      "t": 1300,
+      "msg": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "error": {
+          "code": -32000,
+          "message": "Authentication required"
+        }
+      }
+    }
+  ]
+}

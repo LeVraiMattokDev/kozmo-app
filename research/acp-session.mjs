@@ -12,7 +12,7 @@
 //
 // Run:  node research/acp-session.mjs docker|podman [agentId...]
 //   Needs the tools volume from: node research/bootstrap-measure.mjs <engine> --keep
-// Writes research/out/session-<agent>.json.
+// Writes research/results/session-<agent>.json.
 import fs from 'node:fs';
 import path from 'node:path';
 import { connect, ensurePodmanService, tar } from './lib/engine.mjs';
@@ -33,7 +33,7 @@ const engineName = args[0] || 'docker';
 const only = args.slice(1);
 const stopService = engineName === 'podman' ? await ensurePodmanService() : () => {};
 const e = await connect(engineName);
-const outDir = path.join(REPO, 'research/out');
+const outDir = path.join(REPO, 'research/results');
 fs.mkdirSync(outDir, { recursive: true });
 
 async function run(id) {
