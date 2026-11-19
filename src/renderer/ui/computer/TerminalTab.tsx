@@ -11,7 +11,7 @@ import { useApi } from '../../store/store';
 import { useActions } from '../actions';
 import { Button } from '../primitives/Button';
 import { ErrorState } from '../primitives/States';
-import { terminalFont, terminalTheme, watchTheme } from './xtermTheme';
+import { mirrorTerminalStyles, terminalFont, terminalTheme, watchTheme } from './xtermTheme';
 
 /**
  * A terminal on the bot's computer. Mounted once per computer and kept while the panel lives;
@@ -53,6 +53,7 @@ export default function TerminalTab({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.loadAddon(new WebLinksAddon((_event, uri) => actions.openExternal(uri)));
+    const stopStyles = mirrorTerminalStyles(host);
     term.open(host);
     termRef.current = term;
     fitRef.current = fit;
@@ -62,6 +63,7 @@ export default function TerminalTab({
     return () => {
       stopTheme();
       term.dispose();
+      stopStyles();
       termRef.current = null;
     };
   }, [actions]);

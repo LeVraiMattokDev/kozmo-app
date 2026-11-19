@@ -48,3 +48,46 @@ export const terminalFont = {
   fontSize: 12.5,
   lineHeight: 1.35,
 } as const;
+
+/**
+ * xterm.js writes its theme and cell sizes into `<style>` elements, which the app's
+ * Content-Security-Policy (`style-src 'self'`) refuses to apply. This mirrors them into
+ * constructed style sheets, which the policy allows, and keeps them in step.
+ */
+export function mirrorTerminalStyles(root: HTMLElement): () => void {
+  const sheets = new Map<HTMLStyleElement, CSSStyleSheet>();
+  const adopt = (sheet: CSSStyleSheet): void => {
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  };
+  const drop = (sheet: CSSStyleSheet): void => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
+  };
+  const sync = (): void => {
+    for (const element of root.querySelectorAll('style')) {
+      let sheet = sheets.get(element);
+      if (!sheet) {
+        sheet = new CSSStyleSheet();
+        sheets.set(element, sheet);
+        adopt(sheet);
+      }
+      try {
+        sheet.replaceSync(element.textContent);
+      } catch {
+        // A rule the browser cannot parse: keep the previous one.
+      }
+    }
+    for (const [element, sheet] of sheets) {
+      if (element.isConnected) continue;
+      drop(sheet);
+      sheets.delete(element);
+    }
+  };
+  const observer = new MutationObserver(sync);
+  observer.observe(root, { subtree: true, childList: true, characterData: true });
+  sync();
+  return () => {
+    observer.disconnect();
+    for (const sheet of sheets.values()) drop(sheet);
+    sheets.clear();
+  };
+}

@@ -205,7 +205,7 @@ function CreateBot({ onClose }: { onClose: () => void }) {
       }
     >
       <form
-        className="grid gap-x-8 gap-y-6 md:grid-cols-[260px_1fr]"
+        className="grid gap-x-8 gap-y-6 md:grid-cols-[288px_1fr]"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -638,7 +638,7 @@ function ProfileTab({ bot }: { bot: Bot }) {
         submit();
       }}
     >
-      <div className="grid gap-x-8 gap-y-6 md:grid-cols-[240px_1fr]">
+      <div className="grid gap-x-8 gap-y-6 md:grid-cols-[288px_1fr]">
         <AvatarBuilder value={avatar} onChange={setAvatar} name={name} />
         <ProfileFields
           name={name}

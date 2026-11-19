@@ -53,7 +53,7 @@ export default function SettingsPage() {
             >
               <Select
                 aria-label="Stop idle computers"
-                className="w-40"
+                className="!w-48 shrink-0"
                 value={
                   settings.computerIdleStopMinutes === null
                     ? 'never'

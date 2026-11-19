@@ -10,7 +10,12 @@ import { stripAnsi } from '../../lib/ansi';
 import { asUserError } from '../../lib/errors';
 import { useApi } from '../../store/store';
 import { useActions } from '../actions';
-import { terminalFont, terminalTheme, watchTheme } from '../computer/xtermTheme';
+import {
+  mirrorTerminalStyles,
+  terminalFont,
+  terminalTheme,
+  watchTheme,
+} from '../computer/xtermTheme';
 import { Button, Spinner } from '../primitives/Button';
 import { Modal } from '../primitives/Overlay';
 import { Callout } from '../primitives/States';
@@ -70,6 +75,7 @@ export default function SignInDialog({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.loadAddon(new WebLinksAddon((_e, uri) => actions.openExternal(uri)));
+    const stopStyles = mirrorTerminalStyles(host);
     term.open(host);
     fit.fit();
     const stopTheme = watchTheme(() => {
@@ -145,6 +151,7 @@ export default function SignInDialog({
       observer.disconnect();
       stopTheme();
       term.dispose();
+      stopStyles();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one session per dialog.
   }, []);

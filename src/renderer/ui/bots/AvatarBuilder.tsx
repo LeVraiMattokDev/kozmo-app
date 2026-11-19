@@ -66,7 +66,7 @@ export function AvatarBuilder({
             checked={value.body === body}
             onSelect={() => set('body', body)}
           >
-            <Avatar avatar={{ ...value, body, accessory: 'none' }} size={30} animated={false} />
+            <Avatar avatar={{ ...value, body, accessory: 'none' }} size={26} animated={false} />
           </Swatch>
         ))}
       </OptionRow>
@@ -78,7 +78,7 @@ export function AvatarBuilder({
             checked={value.face === face}
             onSelect={() => set('face', face)}
           >
-            <Avatar avatar={{ ...value, face, accessory: 'none' }} size={30} animated={false} />
+            <Avatar avatar={{ ...value, face, accessory: 'none' }} size={26} animated={false} />
           </Swatch>
         ))}
       </OptionRow>
@@ -109,7 +109,7 @@ export function AvatarBuilder({
             {accessory === 'none' ? (
               <span className="text-2xs text-fg-3">None</span>
             ) : (
-              <Avatar avatar={{ ...value, accessory }} size={30} animated={false} />
+              <Avatar avatar={{ ...value, accessory }} size={26} animated={false} />
             )}
           </Swatch>
         ))}
@@ -164,7 +164,7 @@ function Swatch({
       }}
       tabIndex={checked ? 0 : -1}
       className={cx(
-        'flex size-10 items-center justify-center border transition-colors duration-(--dur-fast)',
+        'flex size-9 items-center justify-center border transition-colors duration-(--dur-fast)',
         round ? 'rounded-full' : 'rounded-lg',
         checked
           ? 'border-accent bg-accent-soft'
