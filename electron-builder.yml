@@ -1,0 +1,56 @@
+# Unsigned installers for every platform. Signing and notarisation come with the first release.
+appId: ch.kozmo.desktop
+productName: Kozmo
+copyright: Copyright © Kozmo contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+asar: true
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+publish: null
+linux:
+  target:
+    - AppImage
+    - deb
+    - pacman
+  category: Development
+  executableName: kozmo
+  syncDesktopName: true
+  icon: build/icon.png
+  maintainer: Kozmo contributors
+  synopsis: A small team of AI bots, each with its own computer.
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+mac:
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+  # Unsigned for now: no identity, no notarisation.
+  identity: null

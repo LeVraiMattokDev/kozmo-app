@@ -19,7 +19,10 @@ export const fakeAgentPath = path.join(root, 'tests', 'fake-agent', 'agent.mjs')
 export interface LaunchOptions {
   dataDir: string;
   env?: Record<string, string>;
-  /** Run a packaged build instead of `out/` (path to its executable). */
+  /**
+   * Run a packaged build instead of `out/` (path to its executable). Defaults to
+   * KOZMO_E2E_EXECUTABLE, so the whole suite can run against an installer's output.
+   */
   executablePath?: string;
 }
 
@@ -57,9 +60,10 @@ export async function launch(options: LaunchOptions): Promise<RunningApp> {
     KOZMO_ENABLE_FAKE_AGENT: '1',
     ...options.env,
   });
+  const packaged = options.executablePath ?? process.env['KOZMO_E2E_EXECUTABLE'];
   const app = await electron.launch(
-    options.executablePath
-      ? { executablePath: options.executablePath, args: chromiumArgs(), env }
+    packaged
+      ? { executablePath: packaged, args: chromiumArgs(), env }
       : { executablePath: electronPath, args: [root, ...chromiumArgs()], env, cwd: root },
   );
   const page = await app.firstWindow();

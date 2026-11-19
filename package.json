@@ -60,5 +60,10 @@
   },
   "allowScripts": {
     "electron-winstaller": false
-  }
+  },
+  "homepage": "https://github.com/LeVraiMattokDev/kozmo-app",
+  "author": {
+    "name": "Kozmo contributors"
+  },
+  "desktopName": "kozmo.desktop"
 }
