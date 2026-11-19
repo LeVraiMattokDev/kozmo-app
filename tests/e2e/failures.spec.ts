@@ -97,6 +97,19 @@ test('the interface cannot navigate away or open windows, and links go to the sy
     expect(app.windows()).toHaveLength(1);
     const opened = await app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
     expect(opened).toEqual(['https://example.com/navigated', 'https://example.com/popup']);
+    // The Content-Security-Policy blocks inline scripts and remote resources.
+    const csp = await page.evaluate(async () => {
+      const win = globalThis as unknown as Record<string, unknown>;
+      const script = document.createElement('script');
+      script.textContent = 'globalThis.inlineRan = true;';
+      document.head.append(script);
+      const fetched = await fetch('https://example.com/').then(
+        () => 'loaded',
+        () => 'blocked',
+      );
+      return { inlineRan: win['inlineRan'] === true, fetched };
+    });
+    expect(csp).toEqual({ inlineRan: false, fetched: 'blocked' });
     // No Node in the page, and only the bridge is exposed.
     const globals = await page.evaluate(() => {
       const win = globalThis as unknown as Record<string, unknown>;

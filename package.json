@@ -15,7 +15,7 @@
     "dev": "electron-vite dev --watch",
     "dev:ui": "vite --config vite.ui.config.ts",
     "build": "electron-vite build",
-    "typecheck": "tsc -p tsconfig.shared.json && tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
+    "typecheck": "tsc -p tsconfig.shared.json && tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.e2e.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

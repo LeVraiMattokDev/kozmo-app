@@ -11,5 +11,5 @@
     "tests/**/*.ts",
     "*.config.ts"
   ],
-  "exclude": ["tests/unit/renderer/**"]
+  "exclude": ["tests/unit/renderer/**", "tests/e2e/**", "tests/perf/**", "playwright*.config.ts"]
 }

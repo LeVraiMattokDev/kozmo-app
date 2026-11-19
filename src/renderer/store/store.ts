@@ -30,8 +30,11 @@ import type {
   Turn,
 } from '../../shared/model';
 
-/** How many items are loaded when a conversation opens, and per "load earlier". */
-export const TRANSCRIPT_PAGE = 1000;
+/**
+ * How many items are loaded when a conversation opens, and per "load earlier". Small enough that
+ * opening a conversation stays inside the 50 ms budget until the transcript is virtualised.
+ */
+export const TRANSCRIPT_PAGE = 200;
 
 export interface Transcript {
   /** Item ids in `seq` order. Changes only when items are added or the page grows. */

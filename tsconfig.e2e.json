@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": [
+    "src/shared/**/*.ts",
+    "src/main/storage/**/*.ts",
+    "tests/e2e/**/*.ts",
+    "tests/perf/**/*.ts",
+    "playwright*.config.ts"
+  ]
+}
