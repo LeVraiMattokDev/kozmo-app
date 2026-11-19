@@ -1,0 +1,7 @@
+{
+  "name": "kozmo-agent-gemini",
+  "private": true,
+  "dependencies": {
+    "@google/gemini-cli": "0.69.0"
+  }
+}

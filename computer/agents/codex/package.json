@@ -1,0 +1,8 @@
+{
+  "name": "kozmo-agent-codex",
+  "private": true,
+  "dependencies": {
+    "@agentclientprotocol/codex-acp": "2.8.0",
+    "@openai/codex": "0.170.0"
+  }
+}

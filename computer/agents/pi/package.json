@@ -1,0 +1,8 @@
+{
+  "name": "kozmo-agent-pi",
+  "private": true,
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "pi-acp": "0.0.34"
+  }
+}
