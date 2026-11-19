@@ -1,0 +1,704 @@
+/**
+ * Kozmo's domain model. Every entity has a schema; the TypeScript type is inferred from it so
+ * the two never drift. This module has no Node and no DOM dependency.
+ *
+ * Conventions:
+ * - Ids are opaque strings created by the core. The renderer never invents one.
+ * - Timestamps are milliseconds since the Unix epoch (UTC), as integers.
+ * - "Computer paths" are POSIX-style absolute paths inside a bot's computer ("/" is the root of
+ *   the computer as the person sees it). See `ComputerPathSchema`.
+ * - Optional values are `null`, not missing, so records round-trip through JSON and SQLite.
+ */
+import { z } from 'zod';
+import { UserErrorSchema } from './errors';
+
+// ---------------------------------------------------------------------------------------------
+// Primitives
+// ---------------------------------------------------------------------------------------------
+
+export const IdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/, 'Invalid id');
+export type Id = z.infer<typeof IdSchema>;
+
+export const TimestampSchema = z.number().int().nonnegative();
+export type Timestamp = z.infer<typeof TimestampSchema>;
+
+/**
+ * A path inside a computer: absolute, POSIX separators, no `..` segment, no NUL, no backslash.
+ * For a container computer it is the path inside the container (home is `/root`, shared
+ * folders are under `/shared/<name>`). For a local computer `/` is the computer's folder.
+ */
+export const ComputerPathSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((p) => p.startsWith('/'), 'Path must be absolute')
+  .refine((p) => !p.includes('\0') && !p.includes('\\'), 'Path contains a forbidden character')
+  .refine((p) => !p.split('/').includes('..'), 'Path must not contain ".."');
+export type ComputerPath = z.infer<typeof ComputerPathSchema>;
+
+/** A file or folder name: one path segment. */
+export const FileNameSchema = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine(
+    (n) => n !== '.' && n !== '..' && !/[/\\\0]/.test(n),
+    'Name must be a single path segment',
+  );
+
+// ---------------------------------------------------------------------------------------------
+// Bots
+// ---------------------------------------------------------------------------------------------
+
+export const avatarBodies = ['round', 'square', 'tall', 'wide', 'blob'] as const;
+export const avatarFaces = ['smile', 'focus', 'calm', 'curious', 'sleepy', 'cheeky'] as const;
+export const avatarPalettes = ['ember', 'ocean', 'moss', 'iris', 'sun', 'slate', 'rose'] as const;
+export const avatarAccessories = ['none', 'glasses', 'headset', 'cap', 'antenna', 'bow'] as const;
+
+export const AvatarSchema = z.object({
+  body: z.enum(avatarBodies),
+  face: z.enum(avatarFaces),
+  palette: z.enum(avatarPalettes),
+  accessory: z.enum(avatarAccessories),
+});
+export type Avatar = z.infer<typeof AvatarSchema>;
+
+/**
+ * How much a bot may do without asking.
+ * - `ask`: asks before edits and commands.
+ * - `auto-edit`: edits freely, asks before commands.
+ * - `full`: never asks (the default in a container computer, which is the sandbox).
+ */
+export const AutonomySchema = z.enum(['ask', 'auto-edit', 'full']);
+export type Autonomy = z.infer<typeof AutonomySchema>;
+
+/** A command line, used for custom agents and in provider manifests. */
+export const CommandSchema = z.object({
+  command: z.string().min(1).max(4096),
+  args: z.array(z.string().max(8192)).max(256),
+  /** Extra environment variables. Never secrets: those come from connections. */
+  env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(8192)),
+});
+export type Command = z.infer<typeof CommandSchema>;
+
+export const BotNameSchema = z.string().trim().min(1).max(40);
+export const BotRoleSchema = z.string().trim().max(60);
+export const BotInstructionsSchema = z.string().max(20_000);
+
+export const BotSchema = z.object({
+  id: IdSchema,
+  name: BotNameSchema,
+  avatar: AvatarSchema,
+  /** Short label shown under the name, for example "Researcher". */
+  role: BotRoleSchema,
+  /** The bot's standing brief, given to its agent at the start of every session. */
+  instructions: BotInstructionsSchema,
+  providerId: IdSchema,
+  /** Model id from the provider's model list; `null` means the provider's default. */
+  model: z.string().max(200).nullable(),
+  autonomy: AutonomySchema,
+  computerId: IdSchema,
+  /** Only for the `custom` provider: the command that starts the agent in ACP mode. */
+  agentCommand: CommandSchema.nullable(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+  archivedAt: TimestampSchema.nullable(),
+});
+export type Bot = z.infer<typeof BotSchema>;
+
+/**
+ * What a bot is doing right now, derived by the core from its conversations' turns.
+ * - `idle`: nothing running.
+ * - `working`: a turn is running.
+ * - `waiting`: a turn is waiting for the person to answer an approval.
+ */
+export const BotActivityStateSchema = z.enum(['idle', 'working', 'waiting']);
+export type BotActivityState = z.infer<typeof BotActivityStateSchema>;
+
+export const BotActivitySchema = z.object({
+  botId: IdSchema,
+  state: BotActivityStateSchema,
+  /** The conversation that is working or waiting, when there is one. */
+  conversationId: IdSchema.nullable(),
+});
+export type BotActivity = z.infer<typeof BotActivitySchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Computers
+// ---------------------------------------------------------------------------------------------
+
+export const ComputerKindSchema = z.enum(['container', 'local']);
+export type ComputerKind = z.infer<typeof ComputerKindSchema>;
+
+export const ComputerStateSchema = z.enum([
+  'missing',
+  'creating',
+  'stopped',
+  'starting',
+  'running',
+  'error',
+]);
+export type ComputerState = z.infer<typeof ComputerStateSchema>;
+
+export const SharedFolderNameSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Use letters, digits, dots, dashes and underscores');
+
+export const SharedFolderSchema = z.object({
+  /** Appears inside the computer as `/shared/<name>`. */
+  name: SharedFolderNameSchema,
+  /** Folder on this machine. Shown to the person; never accepted from the renderer. */
+  hostPath: z.string().min(1).max(4096),
+  readOnly: z.boolean(),
+});
+export type SharedFolder = z.infer<typeof SharedFolderSchema>;
+
+export const ComputerSchema = z.object({
+  id: IdSchema,
+  botId: IdSchema,
+  kind: ComputerKindSchema,
+  state: ComputerStateSchema,
+  /** Base image of a container computer; `null` for a local computer. */
+  image: z.string().max(500).nullable(),
+  /** Folder on this machine of a local computer; `null` for a container computer. */
+  localPath: z.string().max(4096).nullable(),
+  /** The bot's home inside the computer, as a computer path. */
+  homePath: ComputerPathSchema,
+  sharedFolders: z.array(SharedFolderSchema).max(32),
+  /** Why the computer is in the `error` state. */
+  error: UserErrorSchema.nullable(),
+  createdAt: TimestampSchema,
+});
+export type Computer = z.infer<typeof ComputerSchema>;
+
+export const ComputerStatsSchema = z.object({
+  computerId: IdSchema,
+  /** `null` when the kind of computer cannot measure it. */
+  cpuPercent: z.number().nonnegative().nullable(),
+  memoryBytes: z.number().int().nonnegative().nullable(),
+  memoryLimitBytes: z.number().int().nonnegative().nullable(),
+  diskBytes: z.number().int().nonnegative().nullable(),
+  processCount: z.number().int().nonnegative().nullable(),
+});
+export type ComputerStats = z.infer<typeof ComputerStatsSchema>;
+
+export const FileEntrySchema = z.object({
+  name: z.string().min(1).max(1024),
+  path: ComputerPathSchema,
+  type: z.enum(['file', 'directory', 'symlink', 'other']),
+  sizeBytes: z.number().int().nonnegative(),
+  modifiedAt: TimestampSchema,
+});
+export type FileEntry = z.infer<typeof FileEntrySchema>;
+
+export const FileContentSchema = z.object({
+  path: ComputerPathSchema,
+  /** `text` is UTF-8 text; `base64` is used when the file is not valid UTF-8. */
+  encoding: z.enum(['text', 'base64']),
+  content: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+  /** True when only the first `maxBytes` were returned. */
+  truncated: z.boolean(),
+});
+export type FileContent = z.infer<typeof FileContentSchema>;
+
+/** A container engine found (or not) on this machine. */
+export const EngineStatusSchema = z.object({
+  state: z.enum(['checking', 'found', 'missing', 'error']),
+  /** For example "Docker Engine", "Podman", "OrbStack". */
+  name: z.string().nullable(),
+  version: z.string().nullable(),
+  /** Where it was found: a socket path, named pipe or URL. */
+  endpoint: z.string().nullable(),
+  /** Plain-words instructions to install one on this platform when none was found. */
+  installHint: z.string().nullable(),
+  error: UserErrorSchema.nullable(),
+});
+export type EngineStatus = z.infer<typeof EngineStatusSchema>;
+
+/** An interactive terminal on a computer (also used for sign-in sessions). */
+export const TerminalSessionSchema = z.object({
+  id: IdSchema,
+  computerId: IdSchema.nullable(),
+  /** True for a real TTY (container exec). A local computer gets a piped shell without TTY. */
+  tty: z.boolean(),
+  state: z.enum(['open', 'exited']),
+  exitCode: z.number().int().nullable(),
+});
+export type TerminalSession = z.infer<typeof TerminalSessionSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Providers and connections
+// ---------------------------------------------------------------------------------------------
+
+export const SignInMethodSchema = z.enum(['subscription', 'api-key', 'local-login']);
+export type SignInMethod = z.infer<typeof SignInMethodSchema>;
+
+export const ModelInfoSchema = z.object({
+  id: z.string().min(1).max(200),
+  label: z.string().min(1).max(100),
+  description: z.string().max(300).nullable(),
+});
+export type ModelInfo = z.infer<typeof ModelInfoSchema>;
+
+/** How the bot's instructions reach the agent. */
+export const InstructionsDeliverySchema = z.discriminatedUnion('kind', [
+  /** ACP `systemPrompt` on session creation when the agent advertises it, else `prompt-prefix`. */
+  z.object({ kind: z.literal('system-prompt') }),
+  /** A file Kozmo writes in the bot's home, for example `AGENTS.md` or `CLAUDE.md`. */
+  z.object({ kind: z.literal('file'), fileName: FileNameSchema }),
+  /** Sent as context before the first prompt of every session. */
+  z.object({ kind: z.literal('prompt-prefix') }),
+]);
+export type InstructionsDelivery = z.infer<typeof InstructionsDeliverySchema>;
+
+/** How the chosen model reaches the agent. */
+export const ModelSelectionSchema = z.discriminatedUnion('kind', [
+  /** ACP session config option with category `model`. */
+  z.object({ kind: z.literal('session-config') }),
+  z.object({ kind: z.literal('env'), variable: z.string().min(1) }),
+  /** Appended to the start command as `<flag> <model>`. */
+  z.object({ kind: z.literal('arg'), flag: z.string().min(1) }),
+  z.object({ kind: z.literal('none') }),
+]);
+export type ModelSelection = z.infer<typeof ModelSelectionSchema>;
+
+/** How a stored credential reaches the agent inside a computer. */
+export const CredentialDeliverySchema = z.discriminatedUnion('kind', [
+  /** The secret is injected as this environment variable. */
+  z.object({ kind: z.literal('env'), variable: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/) }),
+  /** A dedicated auth volume, mounted at `mountPath` inside the computer. */
+  z.object({ kind: z.literal('auth-volume'), mountPath: ComputerPathSchema }),
+  /** Nothing to deliver: the agent uses what the machine is already signed in to. */
+  z.object({ kind: z.literal('none') }),
+]);
+export type CredentialDelivery = z.infer<typeof CredentialDeliverySchema>;
+
+export const SignInSpecSchema = z.discriminatedUnion('method', [
+  z.object({
+    method: z.literal('subscription'),
+    /** Runs in a short-lived container with a terminal shown in the app. */
+    command: CommandSchema,
+    /** Exits 0 when signed in. Runs in a short-lived container with the credential attached. */
+    check: CommandSchema,
+    /** Where the sign-in command leaves a long-lived token, when the provider offers one. */
+    tokenOutput: z.enum(['stdout-token', 'auth-files']),
+    delivery: CredentialDeliverySchema,
+  }),
+  z.object({
+    method: z.literal('api-key'),
+    /** Label of the key in the interface, for example "Anthropic API key". */
+    label: z.string().min(1),
+    /** Where the person gets a key. Opened in the system browser. */
+    helpUrl: z.string().url().nullable(),
+    delivery: CredentialDeliverySchema,
+  }),
+  z.object({
+    method: z.literal('local-login'),
+    /** Exits 0 when the program on this machine is signed in; `null` means nothing to check. */
+    check: CommandSchema.nullable(),
+  }),
+]);
+export type SignInSpec = z.infer<typeof SignInSpecSchema>;
+
+export const InstallStepSchema = z.object({
+  /** Shown while the step runs, for example "Installing Claude Code". */
+  label: z.string().min(1),
+  command: CommandSchema,
+  /** Exits 0 when the step is already done, so it can be skipped. */
+  skipIf: CommandSchema.nullable(),
+});
+export type InstallStep = z.infer<typeof InstallStepSchema>;
+
+/**
+ * A provider manifest: everything Kozmo needs to know to run one kind of agent. Manifests live
+ * in `src/main/providers/`; this schema is shared so they can be validated in tests.
+ *
+ * Command strings may contain `${home}` (the bot's home as the agent sees it) and
+ * `${model}` (the chosen model id), resolved when the agent starts.
+ */
+export const ProviderManifestSchema = z.object({
+  id: IdSchema,
+  name: z.string().min(1).max(60),
+  description: z.string().max(300),
+  homepage: z.string().url().nullable(),
+  /** The agent program or ACP adapter, and the version this manifest was verified against. */
+  agentPackage: z.object({ name: z.string().min(1), verifiedVersion: z.string().min(1) }).nullable(),
+  /** Only offered in development builds and tests. */
+  developmentOnly: z.boolean(),
+  computerKinds: z.array(ComputerKindSchema).min(1),
+  /** Steps that install the agent into the shared tools volume of a container computer. */
+  install: z.array(InstallStepSchema),
+  /** Starts the agent in ACP mode over stdio. `null` when the bot supplies it (custom agent). */
+  start: CommandSchema.nullable(),
+  signIn: z.array(SignInSpecSchema),
+  models: z.array(ModelInfoSchema),
+  defaultModel: z.string().nullable(),
+  modelSelection: ModelSelectionSchema,
+  instructions: InstructionsDeliverySchema,
+});
+export type ProviderManifest = z.infer<typeof ProviderManifestSchema>;
+
+/** What the interface knows about a provider. */
+export const ProviderInfoSchema = z.object({
+  id: IdSchema,
+  name: z.string(),
+  description: z.string(),
+  homepage: z.string().nullable(),
+  computerKinds: z.array(ComputerKindSchema),
+  signInMethods: z.array(SignInMethodSchema),
+  /** Label for the API key field, when `api-key` is a sign-in method. */
+  apiKeyLabel: z.string().nullable(),
+  apiKeyHelpUrl: z.string().nullable(),
+  models: z.array(ModelInfoSchema),
+  defaultModel: z.string().nullable(),
+  /** True when bots need an `agentCommand` (the custom agent). */
+  needsAgentCommand: z.boolean(),
+  /** False when this provider cannot run here yet; `unavailableReason` says why. */
+  available: z.boolean(),
+  unavailableReason: z.string().nullable(),
+});
+export type ProviderInfo = z.infer<typeof ProviderInfoSchema>;
+
+export const ConnectionStateSchema = z.enum(['connected', 'disconnected', 'checking', 'error']);
+export type ConnectionState = z.infer<typeof ConnectionStateSchema>;
+
+/** How a provider's sign-in reaches bots. Never contains the secret. */
+export const ConnectionSchema = z.object({
+  providerId: IdSchema,
+  state: ConnectionStateSchema,
+  method: SignInMethodSchema.nullable(),
+  /** Account label when the provider reports one, for example an email address. */
+  detail: z.string().max(200).nullable(),
+  error: UserErrorSchema.nullable(),
+  checkedAt: TimestampSchema.nullable(),
+});
+export type Connection = z.infer<typeof ConnectionSchema>;
+
+/** An interactive sign-in: the provider's own sign-in command, shown as a terminal. */
+export const SignInSessionSchema = z.object({
+  id: IdSchema,
+  providerId: IdSchema,
+  method: SignInMethodSchema,
+  state: z.enum(['running', 'succeeded', 'failed', 'cancelled']),
+  error: UserErrorSchema.nullable(),
+});
+export type SignInSession = z.infer<typeof SignInSessionSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Conversations, turns, items, approvals
+// ---------------------------------------------------------------------------------------------
+
+export const ConversationTitleSchema = z.string().trim().min(1).max(200);
+
+export const ConversationSchema = z.object({
+  id: IdSchema,
+  botId: IdSchema,
+  title: ConversationTitleSchema,
+  /** True once the person or the agent named it; until then Kozmo may rename it. */
+  titleIsCustom: z.boolean(),
+  /** The agent's ACP session id, once a session exists. */
+  agentSessionId: z.string().max(500).nullable(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+  archivedAt: TimestampSchema.nullable(),
+});
+export type Conversation = z.infer<typeof ConversationSchema>;
+
+export const TurnStateSchema = z.enum([
+  'queued',
+  'running',
+  'waiting-approval',
+  'completed',
+  'cancelled',
+  'failed',
+]);
+export type TurnState = z.infer<typeof TurnStateSchema>;
+
+export const terminalTurnStates: readonly TurnState[] = ['completed', 'cancelled', 'failed'];
+export function isTurnFinished(state: TurnState): boolean {
+  return terminalTurnStates.includes(state);
+}
+
+/** Mirrors ACP's stop reasons, plus Kozmo's own. */
+export const StopReasonSchema = z.enum([
+  'end_turn',
+  'max_tokens',
+  'max_turn_requests',
+  'refusal',
+  'cancelled',
+  'error',
+]);
+export type StopReason = z.infer<typeof StopReasonSchema>;
+
+export const UsageSchema = z.object({
+  /** Tokens currently in the context window. */
+  contextUsed: z.number().int().nonnegative().nullable(),
+  contextSize: z.number().int().nonnegative().nullable(),
+  costAmount: z.number().nonnegative().nullable(),
+  costCurrency: z.string().max(10).nullable(),
+});
+export type Usage = z.infer<typeof UsageSchema>;
+
+export const TurnSchema = z.object({
+  id: IdSchema,
+  conversationId: IdSchema,
+  state: TurnStateSchema,
+  stopReason: StopReasonSchema.nullable(),
+  usage: UsageSchema.nullable(),
+  error: UserErrorSchema.nullable(),
+  startedAt: TimestampSchema,
+  endedAt: TimestampSchema.nullable(),
+});
+export type Turn = z.infer<typeof TurnSchema>;
+
+export const ToolKindSchema = z.enum([
+  'read',
+  'edit',
+  'delete',
+  'move',
+  'search',
+  'execute',
+  'think',
+  'fetch',
+  'switch-mode',
+  'other',
+]);
+export type ToolKind = z.infer<typeof ToolKindSchema>;
+
+export const ToolStatusSchema = z.enum(['pending', 'running', 'completed', 'failed']);
+export type ToolStatus = z.infer<typeof ToolStatusSchema>;
+
+export const DiffSchema = z.object({
+  /** As the agent reported it (a path inside the computer). */
+  path: z.string().max(4096),
+  /** `null` for a new file. */
+  oldText: z.string().nullable(),
+  newText: z.string(),
+  truncated: z.boolean(),
+});
+export type Diff = z.infer<typeof DiffSchema>;
+
+export const PlanEntrySchema = z.object({
+  content: z.string(),
+  priority: z.enum(['high', 'medium', 'low']),
+  status: z.enum(['pending', 'in-progress', 'completed']),
+});
+export type PlanEntry = z.infer<typeof PlanEntrySchema>;
+
+export const ApprovalOptionSchema = z.object({
+  id: z.string().min(1).max(200),
+  label: z.string().max(200),
+  kind: z.enum(['allow-once', 'allow-always', 'deny-once', 'deny-always']),
+});
+export type ApprovalOption = z.infer<typeof ApprovalOptionSchema>;
+
+export const ApprovalStateSchema = z.enum(['pending', 'answered', 'cancelled']);
+export type ApprovalState = z.infer<typeof ApprovalStateSchema>;
+
+/** Fields every transcript item has. */
+const itemBase = {
+  id: IdSchema,
+  conversationId: IdSchema,
+  /** The turn that produced it. */
+  turnId: IdSchema,
+  /** Position in the conversation, strictly increasing, assigned when the item is created. */
+  seq: z.number().int().nonnegative(),
+  createdAt: TimestampSchema,
+};
+
+export const UserMessageItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('user-message'),
+  text: z.string(),
+});
+
+export const BotMessageItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('bot-message'),
+  /** Markdown. Untrusted: render as data. */
+  text: z.string(),
+});
+
+export const ThoughtItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('thought'),
+  text: z.string(),
+});
+
+export const ToolCallItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('tool-call'),
+  /** The agent's id for this tool call, unique within the session. */
+  toolCallId: z.string().max(500),
+  kind: ToolKindSchema,
+  title: z.string().max(2000),
+  status: ToolStatusSchema,
+  /** Short summary of the input, for example the command line or the file path. */
+  input: z.string().nullable(),
+  /** Text output, truncated to a fixed size in storage. */
+  output: z.string().nullable(),
+  diffs: z.array(DiffSchema),
+  /** Output of the terminal the tool ran in, when it ran one. */
+  terminalOutput: z.string().nullable(),
+  locations: z.array(z.object({ path: z.string(), line: z.number().int().nullable() })),
+  /** True when `output` or `terminalOutput` was cut to fit in storage. */
+  truncated: z.boolean(),
+});
+
+export const PlanItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('plan'),
+  entries: z.array(PlanEntrySchema),
+});
+
+export const ApprovalRequestItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('approval-request'),
+  approvalId: IdSchema,
+  toolCallId: z.string().nullable(),
+  title: z.string(),
+  toolKind: ToolKindSchema,
+  options: z.array(ApprovalOptionSchema),
+  state: ApprovalStateSchema,
+  /** The option the person (or the bot's autonomy) chose. */
+  chosenOptionId: z.string().nullable(),
+});
+
+export const NoticeItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('notice'),
+  level: z.enum(['info', 'warning', 'error']),
+  /** Set for errors, so the interface can offer the right next step. */
+  code: z.string().nullable(),
+  /** User-safe text. */
+  message: z.string(),
+});
+
+export const ItemSchema = z.discriminatedUnion('type', [
+  UserMessageItemSchema,
+  BotMessageItemSchema,
+  ThoughtItemSchema,
+  ToolCallItemSchema,
+  PlanItemSchema,
+  ApprovalRequestItemSchema,
+  NoticeItemSchema,
+]);
+export type Item = z.infer<typeof ItemSchema>;
+export type ItemType = Item['type'];
+export type UserMessageItem = z.infer<typeof UserMessageItemSchema>;
+export type BotMessageItem = z.infer<typeof BotMessageItemSchema>;
+export type ThoughtItem = z.infer<typeof ThoughtItemSchema>;
+export type ToolCallItem = z.infer<typeof ToolCallItemSchema>;
+export type PlanItem = z.infer<typeof PlanItemSchema>;
+export type ApprovalRequestItem = z.infer<typeof ApprovalRequestItemSchema>;
+export type NoticeItem = z.infer<typeof NoticeItemSchema>;
+
+/**
+ * One change to a conversation's transcript, as delivered by the `item.upsert` event.
+ * - `upsert`: the full item; replace any copy with the same id.
+ * - `append`: append `text` to the `text` field of an item already received (bot messages and
+ *   thoughts while they stream). Never sent for an item the renderer has not been sent yet.
+ */
+export const ItemChangeSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('upsert'), item: ItemSchema }),
+  z.object({
+    op: z.literal('append'),
+    itemId: IdSchema,
+    seq: z.number().int().nonnegative(),
+    text: z.string(),
+  }),
+]);
+export type ItemChange = z.infer<typeof ItemChangeSchema>;
+
+export const ApprovalSchema = z.object({
+  id: IdSchema,
+  conversationId: IdSchema,
+  botId: IdSchema,
+  turnId: IdSchema,
+  /** The transcript item that shows this approval. */
+  itemId: IdSchema,
+  toolCallId: z.string().nullable(),
+  title: z.string(),
+  toolKind: ToolKindSchema,
+  options: z.array(ApprovalOptionSchema),
+  state: ApprovalStateSchema,
+  chosenOptionId: z.string().nullable(),
+  createdAt: TimestampSchema,
+  decidedAt: TimestampSchema.nullable(),
+});
+export type Approval = z.infer<typeof ApprovalSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// App, settings, first run, window
+// ---------------------------------------------------------------------------------------------
+
+export const ThemeSchema = z.enum(['system', 'dark', 'light']);
+export type Theme = z.infer<typeof ThemeSchema>;
+
+export const SettingsSchema = z.object({
+  theme: ThemeSchema,
+  /** Stop an idle container computer after this many minutes; `null` keeps it running. */
+  computerIdleStopMinutes: z.number().int().min(1).max(1440).nullable(),
+  /** Keep container computers running when Kozmo quits. */
+  keepComputersRunningOnQuit: z.boolean(),
+  /** Explicit container engine endpoint; `null` lets Kozmo find one. */
+  engineEndpoint: z.string().max(1000).nullable(),
+});
+export type Settings = z.infer<typeof SettingsSchema>;
+
+export const defaultSettings: Settings = {
+  theme: 'system',
+  computerIdleStopMinutes: 30,
+  keepComputersRunningOnQuit: false,
+  engineEndpoint: null,
+};
+
+export const FirstRunStepStateSchema = z.enum(['pending', 'done', 'skipped']);
+export type FirstRunStepState = z.infer<typeof FirstRunStepStateSchema>;
+
+export const FirstRunStepSchema = z.enum(['engine', 'connection', 'bot']);
+export type FirstRunStep = z.infer<typeof FirstRunStepSchema>;
+
+export const FirstRunStateSchema = z.object({
+  /** True once every step is done or skipped; the first-run flow is not shown again. */
+  completed: z.boolean(),
+  steps: z.object({
+    engine: FirstRunStepStateSchema,
+    connection: FirstRunStepStateSchema,
+    bot: FirstRunStepStateSchema,
+  }),
+});
+export type FirstRunState = z.infer<typeof FirstRunStateSchema>;
+
+export const AppInfoSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  platform: z.enum(['linux', 'darwin', 'win32', 'other']),
+  arch: z.string(),
+  electronVersion: z.string(),
+  chromeVersion: z.string(),
+  /** True in development builds and test runs. */
+  isDevelopment: z.boolean(),
+  /** Set when storage failed to open; the interface shows it instead of the app. */
+  startupError: UserErrorSchema.nullable(),
+});
+export type AppInfo = z.infer<typeof AppInfoSchema>;
+
+export const WindowStateSchema = z.object({
+  maximized: z.boolean(),
+  fullScreen: z.boolean(),
+  focused: z.boolean(),
+});
+export type WindowState = z.infer<typeof WindowStateSchema>;
+
+/** Default autonomy for a computer kind: the container is the sandbox, a local folder is not. */
+export function defaultAutonomyFor(kind: ComputerKind): Autonomy {
+  return kind === 'container' ? 'full' : 'ask';
+}
