@@ -38,7 +38,11 @@ export class ComputerRegistry {
     // Nothing runs before the app starts: normalise states left by the previous run.
     for (const record of store.listComputers()) {
       const state: ComputerState =
-        record.kind === 'container' ? 'missing' : record.state === 'missing' ? 'missing' : 'stopped';
+        record.kind === 'container'
+          ? 'missing'
+          : record.state === 'missing'
+            ? 'missing'
+            : 'stopped';
       if (state !== record.state || record.error) {
         store.updateComputer({ ...record, state, error: null });
       }
@@ -91,7 +95,8 @@ export class ComputerRegistry {
     const record = this.record(id);
     let computer: Computer;
     if (record.kind === 'local') {
-      if (record.localPath === null) throw new KozmoError('INTERNAL', undefined, { detail: 'Local computer without path' });
+      if (record.localPath === null)
+        throw new KozmoError('INTERNAL', undefined, { detail: 'Local computer without path' });
       computer = new LocalComputer({
         id,
         root: record.localPath,

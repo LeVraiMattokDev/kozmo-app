@@ -1,9 +1,9 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite';
 import { KozmoError, describeError } from '../../shared/errors';
 import { migrations as defaultMigrations, type Migration } from './migrations';
 
 export type SqlValue = SQLInputValue;
-export type Row = Record<string, SqlValue>;
+export type Row = Record<string, SQLOutputValue>;
 
 /**
  * A thin wrapper over `node:sqlite` (built into the Node of Electron, so no native module).
@@ -65,11 +65,11 @@ export class Database {
   }
 
   get(sql: string, ...params: SqlValue[]): Row | undefined {
-    return this.#prepare(sql).get(...params) as Row | undefined;
+    return this.#prepare(sql).get(...params);
   }
 
   all(sql: string, ...params: SqlValue[]): Row[] {
-    return this.#prepare(sql).all(...params) as Row[];
+    return this.#prepare(sql).all(...params);
   }
 
   /** Runs `fn` in a transaction. Nested calls join the outer transaction. */

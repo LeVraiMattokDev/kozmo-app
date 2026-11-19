@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useState, type SyntheticEvent, type KeyboardEvent } from 'react';
 import { isTurnFinished } from '../../shared/model';
 import { useApi, useKozmo } from '../store/store';
 
@@ -24,10 +24,12 @@ export function Composer({ conversationId }: { conversationId: string }) {
   const send = async (): Promise<void> => {
     const message = text.trim();
     if (!message || busy) return;
-    const result = await run(() => api.invoke('conversations.send', { conversationId, text: message }));
+    const result = await run(() =>
+      api.invoke('conversations.send', { conversationId, text: message }),
+    );
     if (result) setText('');
   };
-  const onSubmit = (event: FormEvent): void => {
+  const onSubmit = (event: SyntheticEvent): void => {
     event.preventDefault();
     void send();
   };
@@ -40,7 +42,9 @@ export function Composer({ conversationId }: { conversationId: string }) {
 
   return (
     <form onSubmit={onSubmit} className="flex items-end gap-2 border-t border-line px-4 py-3">
-      <label htmlFor="composer" className="sr-only">Message</label>
+      <label htmlFor="composer" className="sr-only">
+        Message
+      </label>
       <textarea
         id="composer"
         data-testid="composer-input"
@@ -51,15 +55,30 @@ export function Composer({ conversationId }: { conversationId: string }) {
         placeholder="Message"
         className="flex-1 resize-none rounded-kz border border-line bg-surface px-3 py-2"
       />
-      <span className="w-28 text-sm text-muted" data-testid="turn-state" data-state={turnState ?? 'none'} aria-live="polite">
+      <span
+        className="w-28 text-sm text-muted"
+        data-testid="turn-state"
+        data-state={turnState ?? 'none'}
+        aria-live="polite"
+      >
         {turnState ? stateLabel[turnState] : ''}
       </span>
       {busy ? (
-        <button type="button" data-testid="stop" onClick={() => void run(() => api.invoke('conversations.cancel', { conversationId }))} className="rounded-kz border border-line px-3 py-2">
+        <button
+          type="button"
+          data-testid="stop"
+          onClick={() => void run(() => api.invoke('conversations.cancel', { conversationId }))}
+          className="rounded-kz border border-line px-3 py-2"
+        >
           Stop
         </button>
       ) : (
-        <button type="submit" data-testid="send" disabled={!text.trim()} className="rounded-kz bg-accent px-3 py-2 text-accent-text disabled:opacity-50">
+        <button
+          type="submit"
+          data-testid="send"
+          disabled={!text.trim()}
+          className="rounded-kz bg-accent px-3 py-2 text-accent-text disabled:opacity-50"
+        >
           Send
         </button>
       )}

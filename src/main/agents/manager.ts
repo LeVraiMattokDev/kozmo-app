@@ -1,5 +1,11 @@
 import * as acp from '@agentclientprotocol/sdk';
-import { KozmoError, describeError, toUserError, type ErrorCode, type UserError } from '../../shared/errors';
+import {
+  KozmoError,
+  describeError,
+  toUserError,
+  type ErrorCode,
+  type UserError,
+} from '../../shared/errors';
 import type { EventSink } from '../../shared/ipc';
 import {
   isTurnFinished,
@@ -52,7 +58,7 @@ export interface AgentManagerDeps {
   timeouts: AgentTimeouts;
   launchVariables: (computer: Computer) => Omit<LaunchVariables, 'home'>;
   /** Extra environment for the agent from the provider's connection (secrets). */
-  credentialsEnv: (providerId: string) => Record<string, string>;
+  credentialsEnv: (providerId: string) => Promise<Record<string, string>>;
   clientVersion: string;
   newId: () => string;
   now: () => number;
@@ -125,7 +131,11 @@ export class AgentManager {
           this.#deps.batcher.upsert({ ...item, status: 'failed' });
         }
       }
-      transcript.notice('warning', 'Kozmo closed before the bot finished. Send a message to continue.', 'APP_CLOSING');
+      transcript.notice(
+        'warning',
+        'Kozmo closed before the bot finished. Send a message to continue.',
+        'APP_CLOSING',
+      );
       this.#deps.batcher.flush(turn.conversationId);
       store.saveTurn({
         ...turn,
@@ -222,6 +232,8 @@ export class AgentManager {
   }
 
   async #runTurn(live: LiveConversation, run: TurnRun, bot: Bot, text: string): Promise<void> {
+    // `run` changes while this function awaits (cancel, shutdown); read it through a call.
+    const over = (): boolean => run.finished;
     const computer = this.#deps.computers.get(bot.computerId);
     let connection: AgentConnection;
     let sessionId: string;
@@ -229,15 +241,16 @@ export class AgentManager {
     // A turn cancelled while its agent starts is already finished; the agent is kept for later.
     try {
       await computer.start();
-      if (run.finished) return;
+      if (over()) return;
       connection = await this.#ensureConnection(live, bot, computer);
-      if (run.finished) return;
+      if (over()) return;
       ({ sessionId, prefix } = await this.#ensureSession(live, connection, bot, computer));
-      if (run.finished) return;
+      if (over()) return;
     } catch (error) {
-      if (run.finished) return;
+      if (over()) return;
       this.#deps.log(`Could not start the agent: ${describeError(error)}`);
-      return this.#finish(live, run, 'failed', 'error', toUserError(error, 'AGENT_START_FAILED'));
+      this.#finish(live, run, 'failed', 'error', toUserError(error, 'AGENT_START_FAILED'));
+      return;
     }
 
     this.#setTurnState(live, run, 'running');
@@ -247,26 +260,36 @@ export class AgentManager {
     if (prefix) prompt.push({ type: 'text', text: prefix });
     prompt.push({ type: 'text', text });
 
-    type Outcome = { kind: 'response'; response: acp.PromptResponse } | { kind: 'error'; error: unknown } | { kind: 'ended' };
+    type Outcome =
+      | { kind: 'response'; response: acp.PromptResponse }
+      | { kind: 'error'; error: unknown }
+      | { kind: 'ended' };
     const outcome: Outcome = await Promise.race([
-      connection.agent
-        .request(acp.methods.agent.session.prompt, { sessionId, prompt })
-        .then((response): Outcome => ({ kind: 'response', response }), (error: unknown): Outcome => ({ kind: 'error', error })),
+      connection.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt }).then(
+        (response): Outcome => ({ kind: 'response', response }),
+        (error: unknown): Outcome => ({ kind: 'error', error }),
+      ),
       connection.ended.then((): Outcome => ({ kind: 'ended' })),
     ]);
-    if (run.finished) return;
+    if (over()) return;
 
     if (outcome.kind === 'response') {
       const stop = outcome.response.stopReason;
       if (stop === 'cancelled' || run.cancelRequested) {
-        return this.#finish(live, run, 'cancelled', 'cancelled', null);
+        this.#finish(live, run, 'cancelled', 'cancelled', null);
+        return;
       }
       if (stop === 'refusal') {
         live.transcript.notice('warning', 'The bot declined to continue.', null);
       } else if (stop === 'max_tokens' || stop === 'max_turn_requests') {
-        live.transcript.notice('info', 'The bot stopped because it reached its limit for one reply.', null);
+        live.transcript.notice(
+          'info',
+          'The bot stopped because it reached its limit for one reply.',
+          null,
+        );
       }
-      return this.#finish(live, run, 'completed', stop, null);
+      this.#finish(live, run, 'completed', stop, null);
+      return;
     }
 
     if (outcome.kind === 'ended' || !connection.alive) {
@@ -276,36 +299,62 @@ export class AgentManager {
           `Agent exited during a turn (code ${end.exit?.exitCode ?? 'none'}, signal ${end.exit?.signal ?? 'none'}): ${end.stderrTail}`,
         );
       }
-      return this.#finishAfterEnd(live, run);
+      this.#finishAfterEnd(live, run);
+      return;
     }
 
     // The prompt request failed while the agent is still alive.
     const error = outcome.error;
-    if (run.cancelRequested) return this.#finish(live, run, 'cancelled', 'cancelled', null);
+    if (run.cancelRequested) {
+      this.#finish(live, run, 'cancelled', 'cancelled', null);
+      return;
+    }
     this.#deps.log(`Prompt failed: ${describeError(error)}`);
     const userError = agentErrorToUserError(error);
-    return this.#finish(live, run, 'failed', 'error', userError);
+    this.#finish(live, run, 'failed', 'error', userError);
+    return;
   }
 
   /** The agent process is gone: decide what that means for the turn. */
   #finishAfterEnd(live: LiveConversation, run: TurnRun): void {
     if (run.killedBecause === 'inactivity') {
-      return this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_TIMEOUT').toUserError());
+      this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_TIMEOUT').toUserError());
+      return;
     }
     if (run.killedBecause === 'cancel-timeout') {
-      live.transcript.notice('info', 'The bot did not stop in time, so Kozmo stopped its program.', null);
-      return this.#finish(live, run, 'cancelled', 'cancelled', null);
+      live.transcript.notice(
+        'info',
+        'The bot did not stop in time, so Kozmo stopped its program.',
+        null,
+      );
+      this.#finish(live, run, 'cancelled', 'cancelled', null);
+      return;
     }
     if (run.killedBecause === 'shutdown') {
-      return this.#finish(live, run, 'cancelled', 'cancelled', new KozmoError('APP_CLOSING').toUserError());
+      this.#finish(
+        live,
+        run,
+        'cancelled',
+        'cancelled',
+        new KozmoError('APP_CLOSING').toUserError(),
+      );
+      return;
     }
-    if (run.cancelRequested) return this.#finish(live, run, 'cancelled', 'cancelled', null);
-    return this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_CRASHED').toUserError());
+    if (run.cancelRequested) {
+      this.#finish(live, run, 'cancelled', 'cancelled', null);
+      return;
+    }
+    this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_CRASHED').toUserError());
+    return;
   }
 
   // --- Agent process and session ---------------------------------------------------------------
 
-  async #ensureConnection(live: LiveConversation, bot: Bot, computer: Computer): Promise<AgentConnection> {
+  async #ensureConnection(
+    live: LiveConversation,
+    bot: Bot,
+    computer: Computer,
+  ): Promise<AgentConnection> {
     if (live.connection?.alive) return live.connection;
     live.connection = null;
     live.sessionId = null;
@@ -315,7 +364,7 @@ export class AgentManager {
       ...this.#deps.launchVariables(computer),
       home: computer.toAgentPath(computer.homePath),
     });
-    Object.assign(launch.env, this.#deps.credentialsEnv(bot.providerId));
+    Object.assign(launch.env, await this.#deps.credentialsEnv(bot.providerId));
     const terminals = new ClientTerminals(computer, (terminalId, output) =>
       live.transcript.terminalOutput(terminalId, output),
     );
@@ -339,7 +388,10 @@ export class AgentManager {
           if (request.line !== undefined && request.line !== null) {
             const lines = content.split('\n');
             const start = Math.max(0, request.line - 1);
-            const end = request.limit !== undefined && request.limit !== null ? start + request.limit : undefined;
+            const end =
+              request.limit !== undefined && request.limit !== null
+                ? start + request.limit
+                : undefined;
             content = lines.slice(start, end).join('\n');
           } else if (request.limit !== undefined && request.limit !== null) {
             content = content.split('\n').slice(0, request.limit).join('\n');
@@ -376,12 +428,16 @@ export class AgentManager {
     const cwd = computer.toAgentPath(computer.homePath);
     const instructions = buildInstructions(bot, computer);
     const useSystemPrompt =
-      manifest.instructions.kind === 'system-prompt' && caps.sessionCapabilities?.systemPrompt != null;
+      manifest.instructions.kind === 'system-prompt' &&
+      caps.sessionCapabilities?.systemPrompt != null;
     const systemPrompt: Pick<acp.NewSessionRequest, 'systemPrompt'> = useSystemPrompt
       ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: instructions }] } }
       : {};
     if (manifest.instructions.kind === 'file') {
-      await computer.files.write(`${computer.homePath.replace(/\/$/, '')}/${manifest.instructions.fileName}`, instructions);
+      await computer.files.write(
+        `${computer.homePath.replace(/\/$/, '')}/${manifest.instructions.fileName}`,
+        instructions,
+      );
     }
     const prefixParts: string[] = [];
     if (!useSystemPrompt && manifest.instructions.kind !== 'file') prefixParts.push(instructions);
@@ -423,7 +479,11 @@ export class AgentManager {
       configOptions = created.configOptions;
       const history = historyContext(store, live.conversationId, live.run?.turn.id ?? null);
       if (history) prefixParts.push(history);
-      const updated: Conversation = { ...conversation, agentSessionId: sessionId, updatedAt: this.#deps.now() };
+      const updated: Conversation = {
+        ...conversation,
+        agentSessionId: sessionId,
+        updatedAt: this.#deps.now(),
+      };
       store.updateConversation(updated);
       this.#deps.events.emit('conversation.changed', { conversation: updated });
     }
@@ -443,7 +503,9 @@ export class AgentManager {
     if (manifest.modelSelection.kind !== 'session-config') return;
     const option = options.find((o) => o.category === 'model' && o.type === 'select');
     if (!option || option.type !== 'select' || option.currentValue === bot.model) return;
-    const values = option.options.flatMap((o) => ('group' in o ? o.options : [o])).map((o) => o.value);
+    const values = option.options
+      .flatMap((o) => ('group' in o ? o.options : [o]))
+      .map((o) => o.value);
     if (!values.includes(bot.model)) return;
     try {
       await connection.agent.request(acp.methods.agent.session.setConfigOption, {
@@ -485,7 +547,9 @@ export class AgentManager {
     const run = live.run;
     if (!run || run.finished || run.cancelRequested) return { outcome: { outcome: 'cancelled' } };
     const known = live.transcript.toolCall(request.toolCall.toolCallId);
-    const kind = request.toolCall.kind ? mapToolKind(request.toolCall.kind) : (known?.kind ?? 'other');
+    const kind = request.toolCall.kind
+      ? mapToolKind(request.toolCall.kind)
+      : (known?.kind ?? 'other');
     const current = this.#bot(bot.id); // Autonomy may have changed since the turn started.
     if (!needsApproval(current.autonomy, kind)) {
       const option = automaticAllowOption(request.options);
@@ -494,7 +558,11 @@ export class AgentManager {
 
     const approvalId = this.#deps.newId();
     const title = request.toolCall.title ?? known?.title ?? 'The bot wants to use a tool';
-    const options = request.options.map((o) => ({ id: o.optionId, label: o.name, kind: mapPermissionKind(o.kind) }));
+    const options = request.options.map((o) => ({
+      id: o.optionId,
+      label: o.name,
+      kind: mapPermissionKind(o.kind),
+    }));
     const item = live.transcript.approvalRequest({
       approvalId,
       toolCallId: request.toolCall.toolCallId,
@@ -550,7 +618,12 @@ export class AgentManager {
   }
 
   /** Resolves an approval with an option, or withdraws it (`optionId` null). */
-  #closeApproval(live: LiveConversation, run: TurnRun, approvalId: string, optionId: string | null): Approval {
+  #closeApproval(
+    live: LiveConversation,
+    run: TurnRun,
+    approvalId: string,
+    optionId: string | null,
+  ): Approval {
     const pending = run.approvals.get(approvalId);
     if (!pending) throw new KozmoError('APPROVAL_CLOSED');
     run.approvals.delete(approvalId);
@@ -563,7 +636,9 @@ export class AgentManager {
     this.#deps.store.saveApproval(approval);
     live.transcript.updateApproval(pending.item, approval.state, optionId);
     pending.resolve(
-      optionId === null ? { outcome: { outcome: 'cancelled' } } : { outcome: { outcome: 'selected', optionId } },
+      optionId === null
+        ? { outcome: { outcome: 'cancelled' } }
+        : { outcome: { outcome: 'selected', optionId } },
     );
     if (!run.finished && run.approvals.size === 0) {
       this.#setTurnState(live, run, 'running');
@@ -585,7 +660,8 @@ export class AgentManager {
     if (!live || !run || run.finished) throw new KozmoError('NO_TURN_IN_PROGRESS');
     if (run.cancelRequested) return;
     run.cancelRequested = true;
-    for (const approvalId of [...run.approvals.keys()]) this.#closeApproval(live, run, approvalId, null);
+    for (const approvalId of [...run.approvals.keys()])
+      this.#closeApproval(live, run, approvalId, null);
 
     const connection = live.connection;
     if (run.turn.state === 'queued' || !connection || live.sessionId === null) {
@@ -645,7 +721,8 @@ export class AgentManager {
     run.finished = true;
     if (run.cancelTimer) clearTimeout(run.cancelTimer);
     this.#disarmInactivity(run);
-    for (const approvalId of [...run.approvals.keys()]) this.#closeApproval(live, run, approvalId, null);
+    for (const approvalId of [...run.approvals.keys()])
+      this.#closeApproval(live, run, approvalId, null);
     live.transcript.settleOpenToolCalls();
     if (error && state === 'failed') live.transcript.notice('error', error.message, error.code);
     this.#deps.batcher.flush(live.conversationId);
@@ -701,13 +778,18 @@ export class AgentManager {
     const connection = live.connection;
     connection?.kill();
     if (connection) await connection.ended;
-    if (live.run && !live.run.finished) this.#finish(live, live.run, 'cancelled', 'cancelled', null);
+    if (live.run && !live.run.finished)
+      this.#finish(live, live.run, 'cancelled', 'cancelled', null);
     this.#live.delete(conversationId);
   }
 
   async closeBot(botId: string): Promise<void> {
     const ids = [...this.#live.values()]
-      .filter((live) => this.#deps.store.getConversation(live.conversationId)?.botId === botId || live.run?.botId === botId)
+      .filter(
+        (live) =>
+          this.#deps.store.getConversation(live.conversationId)?.botId === botId ||
+          live.run?.botId === botId,
+      )
       .map((live) => live.conversationId);
     await Promise.all(ids.map((id) => this.closeConversation(id)));
   }
@@ -723,10 +805,18 @@ export class AgentManager {
       }
       live.connection?.kill();
     }
-    await Promise.allSettled(lives.map((live) => live.connection?.ended));
+    await Promise.allSettled(
+      lives.flatMap((live) => (live.connection ? [live.connection.ended] : [])),
+    );
     for (const live of lives) {
       if (live.run && !live.run.finished) {
-        this.#finish(live, live.run, 'cancelled', 'cancelled', new KozmoError('APP_CLOSING').toUserError());
+        this.#finish(
+          live,
+          live.run,
+          'cancelled',
+          'cancelled',
+          new KozmoError('APP_CLOSING').toUserError(),
+        );
       }
     }
     this.#deps.batcher.flushAll();
@@ -793,7 +883,11 @@ export function buildInstructions(bot: Bot, computer: Computer): string {
 }
 
 /** Earlier messages, given as context to a new session when the agent cannot load the old one. */
-function historyContext(store: Store, conversationId: string, currentTurnId: string | null): string | null {
+function historyContext(
+  store: Store,
+  conversationId: string,
+  currentTurnId: string | null,
+): string | null {
   const { items } = store.listItems(conversationId, null, 400);
   const messages = items.filter(
     (i): i is Extract<Item, { type: 'user-message' | 'bot-message' }> =>
@@ -814,7 +908,12 @@ function historyContext(store: Store, conversationId: string, currentTurnId: str
 
 function agentErrorToUserError(error: unknown): UserError {
   if (error instanceof acp.RequestError) {
-    const code: ErrorCode = error.code === -32000 ? 'NOT_SIGNED_IN' : error.code === -32700 || error.code === -32600 ? 'AGENT_PROTOCOL' : 'AGENT_ERROR';
+    const code: ErrorCode =
+      error.code === -32000
+        ? 'NOT_SIGNED_IN'
+        : error.code === -32700 || error.code === -32600
+          ? 'AGENT_PROTOCOL'
+          : 'AGENT_ERROR';
     return new KozmoError(code).toUserError();
   }
   if (error instanceof KozmoError) return error.toUserError();

@@ -33,7 +33,11 @@ export function quoteForCmd(value: string): string {
  * Windows only: finds the file a command name refers to, the way `cmd.exe` would (the current
  * folder is not searched). Returns `null` when nothing matches.
  */
-export function resolveWindowsCommand(command: string, env: NodeJS.ProcessEnv, cwd: string): string | null {
+export function resolveWindowsCommand(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+): string | null {
   const extensions = (env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
   const candidates = (base: string): string[] =>
     path.extname(base) ? [base] : extensions.map((ext) => base + ext.toLowerCase());
@@ -97,7 +101,9 @@ export function spawnHostProcess(
 
   return new Promise<ComputerProcess>((resolve, reject) => {
     const onError = (error: Error): void => {
-      reject(new KozmoError(startErrorCode, undefined, { detail: describeError(error), cause: error }));
+      reject(
+        new KozmoError(startErrorCode, undefined, { detail: describeError(error), cause: error }),
+      );
     };
     child.once('error', onError);
     child.once('spawn', () => {
@@ -181,7 +187,10 @@ function signalTree(child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
 }
 
 /** Runs a process to completion with output limits and a timeout. */
-export async function execHost(spec: HostSpawnSpec, options: ExecOptions = {}): Promise<ExecResult> {
+export async function execHost(
+  spec: HostSpawnSpec,
+  options: ExecOptions = {},
+): Promise<ExecResult> {
   const maxBytes = options.maxOutputBytes ?? 1024 * 1024;
   const timeoutMs = options.timeoutMs ?? 60_000;
   const proc = await spawnHostProcess(spec);

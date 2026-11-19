@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
 import { KozmoError } from '../../shared/errors';
 import { ComputerPathSchema, type ComputerPath } from '../../shared/model';
@@ -106,7 +106,7 @@ export async function confine(
     ancestor = path.dirname(ancestor);
   }
 
-  let stat: import('node:fs').Stats | null = null;
+  let stat: Stats | null = null;
   try {
     stat = await fs.lstat(hostPath);
   } catch (error) {

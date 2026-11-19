@@ -232,9 +232,7 @@ export const apiCalls = {
   ),
   /** Sends keystrokes or pasted text to a running sign-in. */
   'connections.signIn.input': call(
-    z
-      .object({ signInId: IdSchema, data: z.string().max(apiLimits.maxTerminalInput) })
-      .strict(),
+    z.object({ signInId: IdSchema, data: z.string().max(apiLimits.maxTerminalInput) }).strict(),
     Void,
   ),
   'connections.signIn.resize': call(
@@ -415,9 +413,7 @@ export const apiCalls = {
   ),
   'computers.files.mkdir': call(ComputerFileRef, Void),
   'computers.files.rename': call(
-    z
-      .object({ computerId: IdSchema, path: ComputerPathSchema, newName: FileNameSchema })
-      .strict(),
+    z.object({ computerId: IdSchema, path: ComputerPathSchema, newName: FileNameSchema }).strict(),
     Void,
   ),
   /** Deletes a file or a folder with its contents. */
@@ -450,9 +446,7 @@ export const apiCalls = {
     TerminalSessionSchema,
   ),
   'terminals.write': call(
-    z
-      .object({ terminalId: IdSchema, data: z.string().max(apiLimits.maxTerminalInput) })
-      .strict(),
+    z.object({ terminalId: IdSchema, data: z.string().max(apiLimits.maxTerminalInput) }).strict(),
     Void,
   ),
   'terminals.resize': call(

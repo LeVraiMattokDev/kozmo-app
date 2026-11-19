@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  existsSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, type TestContext } from 'vitest';
@@ -74,8 +83,12 @@ describe('LocalComputer files', () => {
 
   it('does not follow a file symlink that points outside', async (ctx) => {
     link(ctx, path.join(outside, 'secret.txt'), path.join(root, 'leak.txt'), 'file');
-    await expect(computer.files.read('/leak.txt', { maxBytes: 100 })).rejects.toMatchObject(outsideCode);
-    await expect(computer.files.write('/leak.txt', 'overwritten')).rejects.toMatchObject(outsideCode);
+    await expect(computer.files.read('/leak.txt', { maxBytes: 100 })).rejects.toMatchObject(
+      outsideCode,
+    );
+    await expect(computer.files.write('/leak.txt', 'overwritten')).rejects.toMatchObject(
+      outsideCode,
+    );
     expect(readFileSync(path.join(outside, 'secret.txt'), 'utf8')).toBe('top secret');
   });
 
@@ -110,7 +123,9 @@ describe('LocalComputer files', () => {
   it('uploads and downloads', async () => {
     await computer.files.upload(path.join(outside, 'secret.txt'), '/inbox');
     expect(readFileSync(path.join(root, 'inbox', 'secret.txt'), 'utf8')).toBe('top secret');
-    await expect(computer.files.upload(path.join(outside, 'secret.txt'), '/inbox')).rejects.toMatchObject({
+    await expect(
+      computer.files.upload(path.join(outside, 'secret.txt'), '/inbox'),
+    ).rejects.toMatchObject({
       code: 'FILE_EXISTS',
     });
     const target = path.join(outside, 'copy.txt');
@@ -128,13 +143,13 @@ describe('LocalComputer paths', () => {
   });
 
   it('rejects agent paths outside the folder', () => {
-    expect(() => computer.fromAgentPath(path.join(outside, 'secret.txt'))).toThrowError(
+    expect(() => computer.fromAgentPath(path.join(outside, 'secret.txt'))).toThrow(
       expect.objectContaining(outsideCode) as Error,
     );
-    expect(() => computer.fromAgentPath(path.join(root, '..', 'outside'))).toThrowError(
+    expect(() => computer.fromAgentPath(path.join(root, '..', 'outside'))).toThrow(
       expect.objectContaining(outsideCode) as Error,
     );
-    expect(() => computer.fromAgentPath('relative/path')).toThrowError(
+    expect(() => computer.fromAgentPath('relative/path')).toThrow(
       expect.objectContaining(outsideCode) as Error,
     );
   });
@@ -164,7 +179,10 @@ describe('LocalComputer processes', () => {
   });
 
   it('stops every spawned process on stop()', async () => {
-    const proc = await computer.spawn({ command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] });
+    const proc = await computer.spawn({
+      command: process.execPath,
+      args: ['-e', 'setInterval(() => {}, 1000)'],
+    });
     expect(proc.running).toBe(true);
     await computer.stop();
     expect(proc.running).toBe(false);

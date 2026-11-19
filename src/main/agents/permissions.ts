@@ -18,7 +18,9 @@ export function needsApproval(autonomy: Autonomy, kind: ToolKind): boolean {
 }
 
 /** The option to pick when the bot's autonomy allows the tool: a one-time allow if offered. */
-export function automaticAllowOption(options: readonly acp.PermissionOption[]): acp.PermissionOption | null {
+export function automaticAllowOption(
+  options: readonly acp.PermissionOption[],
+): acp.PermissionOption | null {
   return (
     options.find((o) => o.kind === 'allow_once') ??
     options.find((o) => o.kind === 'allow_always') ??

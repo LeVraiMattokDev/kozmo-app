@@ -296,7 +296,7 @@ export const SignInSpecSchema = z.discriminatedUnion('method', [
     /** Label of the key in the interface, for example "Anthropic API key". */
     label: z.string().min(1),
     /** Where the person gets a key. Opened in the system browser. */
-    helpUrl: z.string().url().nullable(),
+    helpUrl: z.url().nullable(),
     delivery: CredentialDeliverySchema,
   }),
   z.object({
@@ -327,9 +327,11 @@ export const ProviderManifestSchema = z.object({
   id: IdSchema,
   name: z.string().min(1).max(60),
   description: z.string().max(300),
-  homepage: z.string().url().nullable(),
+  homepage: z.url().nullable(),
   /** The agent program or ACP adapter, and the version this manifest was verified against. */
-  agentPackage: z.object({ name: z.string().min(1), verifiedVersion: z.string().min(1) }).nullable(),
+  agentPackage: z
+    .object({ name: z.string().min(1), verifiedVersion: z.string().min(1) })
+    .nullable(),
   /** Only offered in development builds and tests. */
   developmentOnly: z.boolean(),
   computerKinds: z.array(ComputerKindSchema).min(1),

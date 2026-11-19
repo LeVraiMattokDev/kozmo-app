@@ -76,7 +76,8 @@ function handleLine(line) {
     const pending = pendingRequests.get(message.id);
     if (!pending) return;
     pendingRequests.delete(message.id);
-    if (message.error) pending.reject(Object.assign(new Error(message.error.message), message.error));
+    if (message.error)
+      pending.reject(Object.assign(new Error(message.error.message), message.error));
     else pending.resolve(message.result);
     return;
   }
@@ -122,7 +123,10 @@ function saveSession(session) {
 
 function systemPromptText(params) {
   const content = params.systemPrompt?.content ?? [];
-  const text = content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+  const text = content
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n');
   return text || null;
 }
 
@@ -229,7 +233,11 @@ function say(session, text, kind = 'agent_message_chunk') {
   update(session, { sessionUpdate: kind, content: { type: 'text', text } });
 }
 
-async function stream(session, text, { chunkWords = 5, delayMs = 10, kind = 'agent_message_chunk' } = {}) {
+async function stream(
+  session,
+  text,
+  { chunkWords = 5, delayMs = 10, kind = 'agent_message_chunk' } = {},
+) {
   const words = text.split(/(?<=\s)/);
   for (let i = 0; i < words.length; i += chunkWords) {
     if (session.cancelled) return false;
@@ -256,7 +264,9 @@ function loremMarkdown(wordCount) {
     parts.push(`${words.join(' ')}. `);
     if (written % 60 < sentenceLength) {
       paragraph++;
-      parts.push(paragraph % 3 === 0 ? '\n\n```ts\nconst step = 1;\n```\n\n' : '\n\n- a list item\n\n');
+      parts.push(
+        paragraph % 3 === 0 ? '\n\n```ts\nconst step = 1;\n```\n\n' : '\n\n- a list item\n\n',
+      );
     }
   }
   return parts.join('');
@@ -364,7 +374,12 @@ async function runPrompt(session, prompt) {
         rawInput: { path: 'README.md' },
       });
       toolUpdate(session, 'read-1', { status: 'completed', content: [textContent('# Readme\n')] });
-      toolCall(session, 'search-1', { title: 'Search for "todo"', kind: 'search', status: 'completed', content: [textContent('3 matches')] });
+      toolCall(session, 'search-1', {
+        title: 'Search for "todo"',
+        kind: 'search',
+        status: 'completed',
+        content: [textContent('3 matches')],
+      });
       toolCall(session, 'edit-1', {
         title: 'Edit src/app.ts',
         kind: 'edit',
@@ -374,13 +389,36 @@ async function runPrompt(session, prompt) {
       toolUpdate(session, 'edit-1', {
         status: 'completed',
         content: [
-          { type: 'diff', path: path.join(session.cwd, 'src', 'app.ts'), oldText: 'const a = 1;\n', newText: 'const a = 2;\n' },
-          { type: 'diff', path: path.join(session.cwd, 'src', 'new.ts'), oldText: null, newText: 'export {};\n' },
+          {
+            type: 'diff',
+            path: path.join(session.cwd, 'src', 'app.ts'),
+            oldText: 'const a = 1;\n',
+            newText: 'const a = 2;\n',
+          },
+          {
+            type: 'diff',
+            path: path.join(session.cwd, 'src', 'new.ts'),
+            oldText: null,
+            newText: 'export {};\n',
+          },
         ],
       });
-      toolCall(session, 'delete-1', { title: 'Delete old.log', kind: 'delete', status: 'completed' });
-      toolCall(session, 'move-1', { title: 'Move a.txt to b.txt', kind: 'move', status: 'completed' });
-      toolCall(session, 'fetch-1', { title: 'Fetch https://example.com', kind: 'fetch', status: 'failed', content: [textContent('Network unreachable')] });
+      toolCall(session, 'delete-1', {
+        title: 'Delete old.log',
+        kind: 'delete',
+        status: 'completed',
+      });
+      toolCall(session, 'move-1', {
+        title: 'Move a.txt to b.txt',
+        kind: 'move',
+        status: 'completed',
+      });
+      toolCall(session, 'fetch-1', {
+        title: 'Fetch https://example.com',
+        kind: 'fetch',
+        status: 'failed',
+        content: [textContent('Network unreachable')],
+      });
       toolCall(session, 'think-1', { title: 'Think', kind: 'think', status: 'completed' });
       toolCall(session, 'other-1', { title: 'Something else', status: 'completed' });
       const { terminalId } = await runTerminal(
@@ -399,7 +437,9 @@ async function runPrompt(session, prompt) {
         const output = await request('terminal/output', { sessionId: session.id, terminalId });
         await request('terminal/release', { sessionId: session.id, terminalId });
         toolUpdate(session, 'exec-1', { status: exit.exitCode === 2 ? 'completed' : 'failed' });
-        await streamReply(`The script exited with ${exit.exitCode} and printed: ${output.output.trim()}`);
+        await streamReply(
+          `The script exited with ${exit.exitCode} and printed: ${output.output.trim()}`,
+        );
       } else {
         await streamReply('All tools ran.');
       }
@@ -427,7 +467,11 @@ async function runPrompt(session, prompt) {
       }
       const allowed = response.outcome.optionId !== 'reject';
       toolUpdate(session, 'perm-1', { status: allowed ? 'completed' : 'failed' });
-      await streamReply(allowed ? `Permission granted (${response.outcome.optionId}).` : 'Permission denied, so I did nothing.');
+      await streamReply(
+        allowed
+          ? `Permission granted (${response.outcome.optionId}).`
+          : 'Permission denied, so I did nothing.',
+      );
       return finish();
     }
     case 'files': {
@@ -435,14 +479,26 @@ async function runPrompt(session, prompt) {
       const target = path.join(session.cwd, name);
       const results = [];
       if (clientCapabilities.fs?.writeTextFile) {
-        await request('fs/write_text_file', { sessionId: session.id, path: target, content: 'line one\nline two\nline three\n' });
+        await request('fs/write_text_file', {
+          sessionId: session.id,
+          path: target,
+          content: 'line one\nline two\nline three\n',
+        });
         results.push('wrote');
       }
       if (clientCapabilities.fs?.readTextFile) {
-        const read = await request('fs/read_text_file', { sessionId: session.id, path: target, line: 2, limit: 1 });
+        const read = await request('fs/read_text_file', {
+          sessionId: session.id,
+          path: target,
+          line: 2,
+          limit: 1,
+        });
         results.push(`read "${read.content.trim()}"`);
         try {
-          await request('fs/read_text_file', { sessionId: session.id, path: path.join(session.cwd, '..', 'outside.txt') });
+          await request('fs/read_text_file', {
+            sessionId: session.id,
+            path: path.join(session.cwd, '..', 'outside.txt'),
+          });
           results.push('read outside');
         } catch {
           results.push('outside refused');
@@ -481,11 +537,19 @@ async function runPrompt(session, prompt) {
       await streamReply(`System prompt: ${session.systemPrompt ?? '(none)'}`);
       return finish();
     case 'title':
-      update(session, { sessionUpdate: 'session_info_update', title: opts.to ?? 'A renamed session' });
+      update(session, {
+        sessionUpdate: 'session_info_update',
+        title: opts.to ?? 'A renamed session',
+      });
       await streamReply('Renamed.');
       return finish();
     case 'notice':
-      update(session, { sessionUpdate: 'notice', severity: 'warning', title: 'Heads up', description: 'This is a notice.' });
+      update(session, {
+        sessionUpdate: 'notice',
+        severity: 'warning',
+        title: 'Heads up',
+        description: 'This is a notice.',
+      });
       await streamReply('Sent a notice.');
       return finish();
     case 'model':
@@ -493,7 +557,12 @@ async function runPrompt(session, prompt) {
       return finish();
     default:
       await streamReply(`You said: ${text}`);
-      update(session, { sessionUpdate: 'usage_update', used: 1234, size: 200000, cost: { amount: 0.01, currency: 'USD' } });
+      update(session, {
+        sessionUpdate: 'usage_update',
+        used: 1234,
+        size: 200000,
+        cost: { amount: 0.01, currency: 'USD' },
+      });
       return finish();
   }
 }

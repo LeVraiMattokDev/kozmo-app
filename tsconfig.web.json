@@ -5,5 +5,11 @@
     "types": ["vite/client"],
     "jsx": "react-jsx"
   },
-  "include": ["src/shared/**/*.ts", "src/renderer/**/*.ts", "src/renderer/**/*.tsx", "tests/unit/renderer/**/*.ts", "tests/unit/renderer/**/*.tsx"]
+  "include": [
+    "src/shared/**/*.ts",
+    "src/renderer/**/*.ts",
+    "src/renderer/**/*.tsx",
+    "tests/unit/renderer/**/*.ts",
+    "tests/unit/renderer/**/*.tsx"
+  ]
 }

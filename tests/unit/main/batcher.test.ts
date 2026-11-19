@@ -29,7 +29,10 @@ function setup() {
   const persisted: Item[][] = [];
   const delivered: { conversationId: string; changes: ItemChange[] }[] = [];
   const batcher = new ItemBatcher(
-    { persist: (items) => persisted.push([...items]), deliver: (conversationId, changes) => delivered.push({ conversationId, changes }) },
+    {
+      persist: (items) => persisted.push([...items]),
+      deliver: (conversationId, changes) => delivered.push({ conversationId, changes }),
+    },
     scheduler,
   );
   return { scheduler, persisted, delivered, batcher };
@@ -45,7 +48,10 @@ describe('ItemBatcher', () => {
     expect(scheduler.timers.size).toBe(2);
     scheduler.tick();
     expect(delivered).toHaveLength(2);
-    expect(delivered[0]).toEqual({ conversationId: 'c1', changes: [{ op: 'upsert', item: message('a', 0, 'Hello') }] });
+    expect(delivered[0]).toEqual({
+      conversationId: 'c1',
+      changes: [{ op: 'upsert', item: message('a', 0, 'Hello') }],
+    });
   });
 
   it('sends appends for items already delivered, concatenated per frame', () => {
@@ -55,7 +61,9 @@ describe('ItemBatcher', () => {
     batcher.append(message('a', 0, 'Hello'), 'lo');
     batcher.append(message('a', 0, 'Hello world'), ' world');
     scheduler.tick();
-    expect(delivered[1]?.changes).toEqual([{ op: 'append', itemId: 'a', seq: 0, text: 'lo world' }]);
+    expect(delivered[1]?.changes).toEqual([
+      { op: 'append', itemId: 'a', seq: 0, text: 'lo world' },
+    ]);
     // Storage always gets the full item.
     expect(persisted[1]).toEqual([message('a', 0, 'Hello world')]);
   });
@@ -66,7 +74,10 @@ describe('ItemBatcher', () => {
     const batcher = new ItemBatcher(
       {
         persist: () => order.push('persist'),
-        deliver: (_, changes) => order.push(`deliver ${changes.map((c) => (c.op === 'upsert' ? c.item.seq : c.seq)).join(',')}`),
+        deliver: (_, changes) =>
+          order.push(
+            `deliver ${changes.map((c) => (c.op === 'upsert' ? c.item.seq : c.seq)).join(',')}`,
+          ),
       },
       scheduler,
     );

@@ -372,7 +372,10 @@ export class Store {
 
   listTurns(conversationId: string): Turn[] {
     return this.db
-      .all('SELECT * FROM turns WHERE conversation_id = ? ORDER BY started_at, rowid', conversationId)
+      .all(
+        'SELECT * FROM turns WHERE conversation_id = ? ORDER BY started_at, rowid',
+        conversationId,
+      )
       .map((r) => this.#turn(r));
   }
 

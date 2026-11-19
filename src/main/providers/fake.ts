@@ -7,7 +7,8 @@ import type { ProviderManifest } from '../../shared/model';
 export const fakeProvider: ProviderManifest = {
   id: 'fake',
   name: 'Fake agent',
-  description: 'A scripted agent for development and tests. Start a message with "tools", "plan", "permission", "stream" and so on.',
+  description:
+    'A scripted agent for development and tests. Start a message with "tools", "plan", "permission", "stream" and so on.',
   homepage: null,
   agentPackage: null,
   developmentOnly: true,

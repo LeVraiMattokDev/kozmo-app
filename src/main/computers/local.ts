@@ -1,12 +1,8 @@
 import { promises as fs, type Dirent, type Stats } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { KozmoError, describeError } from '../../shared/errors';
-import type {
-  ComputerPath,
-  ComputerState,
-  ComputerStats,
-  FileEntry,
-} from '../../shared/model';
+import type { ComputerPath, ComputerState, ComputerStats, FileEntry } from '../../shared/model';
 import type {
   Computer,
   ComputerFiles,
@@ -293,7 +289,7 @@ class LocalFiles implements ComputerFiles {
 
   async read(p: ComputerPath, options: { maxBytes: number }): Promise<ReadResult> {
     const host = await this.#existing(p);
-    let handle: import('node:fs/promises').FileHandle | undefined;
+    let handle: FileHandle | undefined;
     try {
       handle = await fs.open(host, 'r');
       const stat = await handle.stat();

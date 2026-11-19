@@ -30,7 +30,11 @@ export function loadWindowBounds(file: string): WindowBounds | null {
   }
 }
 
-export function saveWindowBounds(file: string, bounds: WindowBounds, log: (m: string) => void): void {
+export function saveWindowBounds(
+  file: string,
+  bounds: WindowBounds,
+  log: (m: string) => void,
+): void {
   try {
     writeFileSync(file, JSON.stringify(bounds));
   } catch (error) {

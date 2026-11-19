@@ -135,7 +135,7 @@ function start(): void {
       const result = mainWindow
         ? await dialog.showSaveDialog(mainWindow, options)
         : await dialog.showSaveDialog(options);
-      return result.canceled ? null : (result.filePath ?? null);
+      return result.canceled || result.filePath === '' ? null : result.filePath;
     },
     window: {
       getState: windowState,
@@ -150,23 +150,28 @@ function start(): void {
     quit: () => app.quit(),
     secrets: {
       // On Linux without a keyring Electron falls back to a fixed key; that is not a keychain.
-      isAvailable: () =>
-        safeStorage.isEncryptionAvailable() &&
+      isAvailable: async () =>
+        (await safeStorage.isAsyncEncryptionAvailable()) &&
         (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
-      encrypt: (text) => new Uint8Array(safeStorage.encryptString(text)),
-      decrypt: (data) => safeStorage.decryptString(Buffer.from(data)),
+      encrypt: async (text) => new Uint8Array(await safeStorage.encryptStringAsync(text)),
+      decrypt: async (data) => (await safeStorage.decryptStringAsync(Buffer.from(data))).result,
     },
   };
 
   ipcMain.handle(ipcChannels.call, async (event, name: unknown, input: unknown) => {
     // Only the app's own top frame may call the core.
-    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+    if (
+      !mainWindow ||
+      event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame
+    ) {
       return { ok: false, error: { code: 'VALIDATION', message: 'Not allowed.' } };
     }
     if (!core) return { ok: false, error: { code: 'APP_CLOSING', message: 'Kozmo is closing.' } };
     return dispatchCall(core.handlers, name, input, undefined, {
       validateOutput: isDevelopment,
-      onUnexpectedError: (callName, error) => log(`Call ${callName} failed: ${describeError(error)}`),
+      onUnexpectedError: (callName, error) =>
+        log(`Call ${callName} failed: ${describeError(error)}`),
     });
   });
 
@@ -201,7 +206,9 @@ function start(): void {
 
   void app.whenReady().then(() => {
     const defaultSession = session.defaultSession;
-    defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
+      callback(false),
+    );
     defaultSession.setPermissionCheckHandler(() => false);
     // No remote content: only the app's files, the dev server in development, and data/blob URLs.
     defaultSession.webRequest.onBeforeRequest((details, callback) => {
@@ -211,7 +218,9 @@ function start(): void {
         url.startsWith('data:') ||
         url.startsWith('blob:') ||
         url.startsWith('devtools:') ||
-        (devServerOrigin !== null && (url.startsWith(devServerOrigin) || url.startsWith(devServerOrigin.replace(/^http/, 'ws'))));
+        (devServerOrigin !== null &&
+          (url.startsWith(devServerOrigin) ||
+            url.startsWith(devServerOrigin.replace(/^http/, 'ws'))));
       callback({ cancel: !allowed });
     });
     defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -229,15 +238,25 @@ function start(): void {
       events,
       nodeExecutable: process.execPath,
       fakeAgentPath:
-        process.env['KOZMO_FAKE_AGENT_PATH'] ?? path.join(app.getAppPath(), 'tests', 'fake-agent', 'agent.mjs'),
+        process.env['KOZMO_FAKE_AGENT_PATH'] ??
+        path.join(app.getAppPath(), 'tests', 'fake-agent', 'agent.mjs'),
       includeDevelopmentProviders: isDevelopment,
       timeouts: testTimeouts(),
       log,
     });
 
     mainWindow = createWindow();
-    for (const name of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'focus', 'blur'] as const) {
-      mainWindow.on(name as 'maximize', () => events.emit('window.changed', { state: windowState() }));
+    for (const name of [
+      'maximize',
+      'unmaximize',
+      'enter-full-screen',
+      'leave-full-screen',
+      'focus',
+      'blur',
+    ] as const) {
+      mainWindow.on(name as 'maximize', () =>
+        events.emit('window.changed', { state: windowState() }),
+      );
     }
     mainWindow.on('closed', () => {
       mainWindow = null;
@@ -248,7 +267,8 @@ function start(): void {
     const boundsFile = path.join(userData, 'window.json');
     const saved = loadWindowBounds(boundsFile);
     const displays = screen.getAllDisplays().map((d) => d.workArea);
-    const position = saved && isVisibleOnSomeDisplay(saved, displays) ? { x: saved.x, y: saved.y } : {};
+    const position =
+      saved && isVisibleOnSomeDisplay(saved, displays) ? { x: saved.x, y: saved.y } : {};
     const window = new BrowserWindow({
       width: saved?.width ?? 1280,
       height: saved?.height ?? 820,
@@ -297,7 +317,8 @@ function hardenWebContents(contents: WebContents): void {
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
-    const isApp = devServerOrigin !== null ? url.startsWith(devServerOrigin) : url.startsWith('file:');
+    const isApp =
+      devServerOrigin !== null ? url.startsWith(devServerOrigin) : url.startsWith('file:');
     if (!isApp || url !== contents.getURL()) {
       event.preventDefault();
       if (isSafeExternalUrl(url)) void shell.openExternal(url);

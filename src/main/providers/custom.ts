@@ -7,7 +7,8 @@ import type { ProviderManifest } from '../../shared/model';
 export const customProvider: ProviderManifest = {
   id: 'custom',
   name: 'Custom agent',
-  description: 'Any program that speaks the Agent Client Protocol. You give the command that starts it.',
+  description:
+    'Any program that speaks the Agent Client Protocol. You give the command that starts it.',
   homepage: 'https://agentclientprotocol.com',
   agentPackage: null,
   developmentOnly: false,

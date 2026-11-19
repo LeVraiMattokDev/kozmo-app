@@ -12,7 +12,12 @@
  */
 import type { EventName, EventPayload, KozmoApi } from '../../shared/api';
 import { KozmoError } from '../../shared/errors';
-import { createApiClient, dispatchCall, type CallHandlers, type KozmoBridge } from '../../shared/ipc';
+import {
+  createApiClient,
+  dispatchCall,
+  type CallHandlers,
+  type KozmoBridge,
+} from '../../shared/ipc';
 import {
   defaultAutonomyFor,
   defaultSettings,
@@ -79,7 +84,8 @@ const providers: ProviderInfo[] = [
 ];
 
 let idCounter = 0;
-const newId = (prefix: string): string => `${prefix}-${(++idCounter).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const newId = (prefix: string): string =>
+  `${prefix}-${(++idCounter).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 const lorem =
   'Kozmo bots work on their own computers. This reply is simulated in the browser so that the interface can be designed without Electron. ';
@@ -88,7 +94,10 @@ function longMarkdown(): string {
   const parts = ['## A longer answer\n\n'];
   for (let i = 0; i < 12; i++) {
     parts.push(`${lorem.repeat(3)}\n\n`);
-    if (i % 4 === 1) parts.push('```ts\nexport function hello(name: string): string {\n  return `Hello, ${name}`;\n}\n```\n\n');
+    if (i % 4 === 1)
+      parts.push(
+        '```ts\nexport function hello(name: string): string {\n  return `Hello, ${name}`;\n}\n```\n\n',
+      );
     if (i % 4 === 3) parts.push('- first point\n- second point\n- third point\n\n');
   }
   return parts.join('');
@@ -113,7 +122,10 @@ export class MockBackend {
   readonly connections = new Map<string, Connection>();
   readonly running = new Map<string, RunningTurn>();
   settings: Settings = { ...defaultSettings };
-  firstRun: FirstRunState = { completed: false, steps: { engine: 'pending', connection: 'pending', bot: 'pending' } };
+  firstRun: FirstRunState = {
+    completed: false,
+    steps: { engine: 'pending', connection: 'pending', bot: 'pending' },
+  };
   readonly #delay: number;
   readonly #pending = new Map<string, Map<string, ItemChange>>();
 
@@ -146,26 +158,86 @@ export class MockBackend {
       kind: 'container',
       palette: 'ocean',
     });
-    this.createBot({ name: 'Linus', role: 'Engineer', instructions: 'Keep the build green.', providerId: 'mock-claude', kind: 'local', palette: 'moss' });
+    this.createBot({
+      name: 'Linus',
+      role: 'Engineer',
+      instructions: 'Keep the build green.',
+      providerId: 'mock-claude',
+      kind: 'local',
+      palette: 'moss',
+    });
     const conversation = this.createConversation(ada.id, 'Market research');
     const turnId = newId('turn');
     const transcript: Item[] = [
-      { id: newId('item'), conversationId: conversation.id, turnId, seq: 0, createdAt: now, type: 'user-message', text: 'What changed in the market this week?' },
-      { id: newId('item'), conversationId: conversation.id, turnId, seq: 1, createdAt: now, type: 'thought', text: 'Look at the three main sources first.' },
       {
-        id: newId('item'), conversationId: conversation.id, turnId, seq: 2, createdAt: now, type: 'tool-call', toolCallId: 'seed-1', kind: 'fetch',
-        title: 'Fetch https://example.com/news', status: 'completed', input: 'https://example.com/news', output: '200 OK', diffs: [],
-        terminalOutput: null, locations: [], truncated: false,
+        id: newId('item'),
+        conversationId: conversation.id,
+        turnId,
+        seq: 0,
+        createdAt: now,
+        type: 'user-message',
+        text: 'What changed in the market this week?',
       },
-      { id: newId('item'), conversationId: conversation.id, turnId, seq: 3, createdAt: now, type: 'bot-message', text: '## Summary\n\nThree things changed:\n\n1. Prices\n2. Supply\n3. Demand' },
+      {
+        id: newId('item'),
+        conversationId: conversation.id,
+        turnId,
+        seq: 1,
+        createdAt: now,
+        type: 'thought',
+        text: 'Look at the three main sources first.',
+      },
+      {
+        id: newId('item'),
+        conversationId: conversation.id,
+        turnId,
+        seq: 2,
+        createdAt: now,
+        type: 'tool-call',
+        toolCallId: 'seed-1',
+        kind: 'fetch',
+        title: 'Fetch https://example.com/news',
+        status: 'completed',
+        input: 'https://example.com/news',
+        output: '200 OK',
+        diffs: [],
+        terminalOutput: null,
+        locations: [],
+        truncated: false,
+      },
+      {
+        id: newId('item'),
+        conversationId: conversation.id,
+        turnId,
+        seq: 3,
+        createdAt: now,
+        type: 'bot-message',
+        text: '## Summary\n\nThree things changed:\n\n1. Prices\n2. Supply\n3. Demand',
+      },
     ];
     this.items.set(conversation.id, transcript);
     this.turns.set(conversation.id, [
-      { id: turnId, conversationId: conversation.id, state: 'completed', stopReason: 'end_turn', usage: null, error: null, startedAt: now, endedAt: now },
+      {
+        id: turnId,
+        conversationId: conversation.id,
+        state: 'completed',
+        stopReason: 'end_turn',
+        usage: null,
+        error: null,
+        startedAt: now,
+        endedAt: now,
+      },
     ]);
   }
 
-  createBot(spec: { name: string; role: string; instructions: string; providerId: string; kind: 'local' | 'container'; palette: Bot['avatar']['palette'] }): Bot {
+  createBot(spec: {
+    name: string;
+    role: string;
+    instructions: string;
+    providerId: string;
+    kind: 'local' | 'container';
+    palette: Bot['avatar']['palette'];
+  }): Bot {
     const now = Date.now();
     const botId = newId('bot');
     const computerId = newId('computer');
@@ -261,7 +333,8 @@ export class MockBackend {
       pending.set(id, { ...previous, text: previous.text + change.text });
     } else if (change.op === 'append' && previous?.op === 'upsert') {
       const item = previous.item;
-      if ('text' in item) pending.set(id, { op: 'upsert', item: { ...item, text: item.text + change.text } as Item });
+      if ('text' in item)
+        pending.set(id, { op: 'upsert', item: { ...item, text: item.text + change.text } as Item });
     } else {
       pending.set(id, change);
     }
@@ -290,7 +363,10 @@ export class MockBackend {
     this.#change(item.conversationId, { op: 'upsert', item });
   }
 
-  appendText(item: Extract<Item, { type: 'bot-message' }>, text: string): Extract<Item, { type: 'bot-message' }> {
+  appendText(
+    item: Extract<Item, { type: 'bot-message' }>,
+    text: string,
+  ): Extract<Item, { type: 'bot-message' }> {
     const next = { ...item, text: item.text + text };
     const list = this.items.get(item.conversationId);
     if (list) {
@@ -317,19 +393,43 @@ export class MockBackend {
 
   // --- Simulated turns -------------------------------------------------------------------------
 
-  send(conversationId: string, text: string): { turn: Turn; item: Extract<Item, { type: 'user-message' }> } {
+  send(
+    conversationId: string,
+    text: string,
+  ): { turn: Turn; item: Extract<Item, { type: 'user-message' }> } {
     const conversation = this.conversation(conversationId);
     if (conversation.archivedAt !== null) throw new KozmoError('CONVERSATION_ARCHIVED');
     if (this.running.has(conversationId)) throw new KozmoError('TURN_IN_PROGRESS');
     const now = Date.now();
-    const turn: Turn = { id: newId('turn'), conversationId, state: 'running', stopReason: null, usage: null, error: null, startedAt: now, endedAt: null };
-    const item = { id: newId('item'), conversationId, turnId: turn.id, seq: this.nextSeq(conversationId), createdAt: now, type: 'user-message' as const, text };
+    const turn: Turn = {
+      id: newId('turn'),
+      conversationId,
+      state: 'running',
+      stopReason: null,
+      usage: null,
+      error: null,
+      startedAt: now,
+      endedAt: null,
+    };
+    const item = {
+      id: newId('item'),
+      conversationId,
+      turnId: turn.id,
+      seq: this.nextSeq(conversationId),
+      createdAt: now,
+      type: 'user-message' as const,
+      text,
+    };
     this.addItem(item);
     const run: RunningTurn = { turn, timers: new Set(), approval: null, onApproval: null };
     this.running.set(conversationId, run);
     this.setTurn(conversationId, turn);
     const isFirst = this.nextSeq(conversationId) === 1;
-    const updated = { ...conversation, updatedAt: now, ...(isFirst && !conversation.titleIsCustom ? { title: text.slice(0, 60) } : {}) };
+    const updated = {
+      ...conversation,
+      updatedAt: now,
+      ...(isFirst && !conversation.titleIsCustom ? { title: text.slice(0, 60) } : {}),
+    };
     this.conversations.set(conversationId, updated);
     this.emit('conversation.changed', { conversation: updated });
     this.emit('bot.activity', { activity: this.activity(conversation.botId) });
@@ -350,7 +450,13 @@ export class MockBackend {
   async #stream(run: RunningTurn, text: string): Promise<boolean> {
     const conversationId = run.turn.conversationId;
     let item: Extract<Item, { type: 'bot-message' }> = {
-      id: newId('item'), conversationId, turnId: run.turn.id, seq: this.nextSeq(conversationId), createdAt: Date.now(), type: 'bot-message', text: '',
+      id: newId('item'),
+      conversationId,
+      turnId: run.turn.id,
+      seq: this.nextSeq(conversationId),
+      createdAt: Date.now(),
+      type: 'bot-message',
+      text: '',
     };
     this.addItem(item);
     const words = text.split(/(?<=\s)/);
@@ -363,41 +469,85 @@ export class MockBackend {
 
   async #script(run: RunningTurn, text: string): Promise<void> {
     const conversationId = run.turn.conversationId;
-    const base = () => ({ id: newId('item'), conversationId, turnId: run.turn.id, seq: this.nextSeq(conversationId), createdAt: Date.now() });
+    const base = () => ({
+      id: newId('item'),
+      conversationId,
+      turnId: run.turn.id,
+      seq: this.nextSeq(conversationId),
+      createdAt: Date.now(),
+    });
     if (text.includes('error')) {
       if (!(await this.#stream(run, 'Trying… '))) return;
-      this.addItem({ ...base(), type: 'notice', level: 'error', code: 'AGENT_ERROR', message: 'The bot’s agent program reported an error.' });
-      return this.finish(run, 'failed', new KozmoError('AGENT_ERROR').toUserError());
+      this.addItem({
+        ...base(),
+        type: 'notice',
+        level: 'error',
+        code: 'AGENT_ERROR',
+        message: 'The bot’s agent program reported an error.',
+      });
+      this.finish(run, 'failed', new KozmoError('AGENT_ERROR').toUserError());
+      return;
     }
     if (text.includes('tools') || text.includes('permission')) {
       const tool: Extract<Item, { type: 'tool-call' }> = {
-        ...base(), type: 'tool-call', toolCallId: newId('tool'), kind: 'execute', title: 'Run npm test', status: 'pending',
-        input: 'npm test', output: null, diffs: [], terminalOutput: null, locations: [], truncated: false,
+        ...base(),
+        type: 'tool-call',
+        toolCallId: newId('tool'),
+        kind: 'execute',
+        title: 'Run npm test',
+        status: 'pending',
+        input: 'npm test',
+        output: null,
+        diffs: [],
+        terminalOutput: null,
+        locations: [],
+        truncated: false,
       };
       this.addItem(tool);
       if (text.includes('permission')) {
         const approvalId = newId('approval');
         const approvalItem: ApprovalRequestItem = {
-          ...base(), type: 'approval-request', approvalId, toolCallId: tool.toolCallId, title: 'Run npm test', toolKind: 'execute',
+          ...base(),
+          type: 'approval-request',
+          approvalId,
+          toolCallId: tool.toolCallId,
+          title: 'Run npm test',
+          toolKind: 'execute',
           options: [
             { id: 'allow', label: 'Allow once', kind: 'allow-once' },
             { id: 'always', label: 'Always allow', kind: 'allow-always' },
             { id: 'deny', label: 'Deny', kind: 'deny-once' },
           ],
-          state: 'pending', chosenOptionId: null,
+          state: 'pending',
+          chosenOptionId: null,
         };
         this.addItem(approvalItem);
         const botId = this.conversation(conversationId).botId;
         run.approval = {
-          id: approvalId, conversationId, botId, turnId: run.turn.id, itemId: approvalItem.id, toolCallId: tool.toolCallId, title: approvalItem.title,
-          toolKind: 'execute', options: approvalItem.options, state: 'pending', chosenOptionId: null, createdAt: Date.now(), decidedAt: null,
+          id: approvalId,
+          conversationId,
+          botId,
+          turnId: run.turn.id,
+          itemId: approvalItem.id,
+          toolCallId: tool.toolCallId,
+          title: approvalItem.title,
+          toolKind: 'execute',
+          options: approvalItem.options,
+          state: 'pending',
+          chosenOptionId: null,
+          createdAt: Date.now(),
+          decidedAt: null,
         };
         this.setTurn(conversationId, (run.turn = { ...run.turn, state: 'waiting-approval' }));
         this.emit('bot.activity', { activity: this.activity(botId) });
         const choice = await new Promise<string | null>((resolve) => {
           run.onApproval = resolve;
         });
-        this.replaceItem({ ...approvalItem, state: choice === null ? 'cancelled' : 'answered', chosenOptionId: choice });
+        this.replaceItem({
+          ...approvalItem,
+          state: choice === null ? 'cancelled' : 'answered',
+          chosenOptionId: choice,
+        });
         run.approval = null;
         run.onApproval = null;
         this.emit('bot.activity', { activity: this.activity(botId) });
@@ -406,24 +556,52 @@ export class MockBackend {
         if (choice === 'deny') {
           this.replaceItem({ ...tool, status: 'failed' });
           if (!(await this.#stream(run, 'Understood, I did not run it.'))) return;
-          return this.finish(run, 'completed', null);
+          this.finish(run, 'completed', null);
+          return;
         }
       }
       this.replaceItem({ ...tool, status: 'running', terminalOutput: '> kozmo@0.1.0 test\n' });
       if (!(await this.#wait(run, this.#delay * 10))) return;
-      this.replaceItem({ ...tool, status: 'completed', terminalOutput: '> kozmo@0.1.0 test\n\n 12 passed\n' });
+      this.replaceItem({
+        ...tool,
+        status: 'completed',
+        terminalOutput: '> kozmo@0.1.0 test\n\n 12 passed\n',
+      });
       this.addItem({
-        ...base(), type: 'tool-call', toolCallId: newId('tool'), kind: 'edit', title: 'Edit src/app.ts', status: 'completed', input: 'src/app.ts', output: null,
-        diffs: [{ path: '/root/src/app.ts', oldText: 'const a = 1;\n', newText: 'const a = 2;\n', truncated: false }], terminalOutput: null, locations: [], truncated: false,
+        ...base(),
+        type: 'tool-call',
+        toolCallId: newId('tool'),
+        kind: 'edit',
+        title: 'Edit src/app.ts',
+        status: 'completed',
+        input: 'src/app.ts',
+        output: null,
+        diffs: [
+          {
+            path: '/root/src/app.ts',
+            oldText: 'const a = 1;\n',
+            newText: 'const a = 2;\n',
+            truncated: false,
+          },
+        ],
+        terminalOutput: null,
+        locations: [],
+        truncated: false,
       });
       if (!(await this.#stream(run, 'All tests pass, and I updated `src/app.ts`.'))) return;
-      return this.finish(run, 'completed', null);
+      this.finish(run, 'completed', null);
+      return;
     }
     if (!(await this.#stream(run, text.includes('long') ? longMarkdown() : lorem))) return;
-    return this.finish(run, 'completed', null);
+    this.finish(run, 'completed', null);
+    return;
   }
 
-  finish(run: RunningTurn, state: 'completed' | 'cancelled' | 'failed', error: Turn['error']): void {
+  finish(
+    run: RunningTurn,
+    state: 'completed' | 'cancelled' | 'failed',
+    error: Turn['error'],
+  ): void {
     const conversationId = run.turn.conversationId;
     if (this.running.get(conversationId) !== run) return;
     for (const timer of run.timers) clearTimeout(timer);
@@ -433,7 +611,8 @@ export class MockBackend {
     this.setTurn(conversationId, {
       ...run.turn,
       state,
-      stopReason: state === 'completed' ? 'end_turn' : state === 'cancelled' ? 'cancelled' : 'error',
+      stopReason:
+        state === 'completed' ? 'end_turn' : state === 'cancelled' ? 'cancelled' : 'error',
       usage: { contextUsed: 4200, contextSize: 200000, costAmount: null, costCurrency: null },
       error,
       endedAt: now,
@@ -464,7 +643,9 @@ function fileEntries(files: Map<string, string>, directory: string): FileEntry[]
       modifiedAt: Date.now(),
     });
   }
-  return [...entries.values()].sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'directory' ? -1 : 1));
+  return [...entries.values()].sort((a, b) =>
+    a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'directory' ? -1 : 1,
+  );
 }
 
 function mockHandlers(m: MockBackend): CallHandlers<void> {
@@ -507,8 +688,14 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
 
   return {
     'app.info': () => ({
-      name: 'Kozmo', version: '0.0.0-mock', platform: 'linux', arch: 'x64', electronVersion: 'mock', chromeVersion: 'mock',
-      isDevelopment: true, startupError: null,
+      name: 'Kozmo',
+      version: '0.0.0-mock',
+      platform: 'linux',
+      arch: 'x64',
+      electronVersion: 'mock',
+      chromeVersion: 'mock',
+      isDevelopment: true,
+      startupError: null,
     }),
     'app.openExternal': ({ url }) => {
       if (!/^(https?:\/\/[^/]|mailto:)/.test(url)) throw new KozmoError('UNSAFE_URL');
@@ -530,12 +717,16 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
     'settings.get': () => m.settings,
     'settings.update': (patch) => {
       const next = { ...m.settings };
-      for (const [key, value] of Object.entries(patch)) if (value !== undefined) Object.assign(next, { [key]: value });
+      for (const [key, value] of Object.entries(patch))
+        if (value !== undefined) Object.assign(next, { [key]: value });
       m.settings = next;
       m.emit('settings.changed', { settings: next });
       return next;
     },
-    'system.pickFolder': () => ({ folderToken: newId('folder'), path: '/home/you/Projects/example' }),
+    'system.pickFolder': () => ({
+      folderToken: newId('folder'),
+      path: '/home/you/Projects/example',
+    }),
     'providers.list': () => providers,
     'providers.models': ({ providerId }) => {
       const provider = providers.find((p) => p.id === providerId);
@@ -545,19 +736,52 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
     'connections.list': () => providers.map((p) => connection(p.id)),
     'connections.check': ({ providerId }) => ({ ...connection(providerId), checkedAt: Date.now() }),
     'connections.setApiKey': ({ providerId }) =>
-      setConnection({ providerId, state: 'connected', method: 'api-key', detail: null, error: null, checkedAt: Date.now() }),
+      setConnection({
+        providerId,
+        state: 'connected',
+        method: 'api-key',
+        detail: null,
+        error: null,
+        checkedAt: Date.now(),
+      }),
     'connections.disconnect': ({ providerId }) =>
-      setConnection({ ...connection(providerId), state: 'disconnected', method: null, detail: null, checkedAt: Date.now() }),
+      setConnection({
+        ...connection(providerId),
+        state: 'disconnected',
+        method: null,
+        detail: null,
+        checkedAt: Date.now(),
+      }),
     'connections.signIn.start': ({ providerId, method }) => {
-      const session: SignInSession = { id: newId('signin'), providerId, method, state: 'running', error: null };
+      const session: SignInSession = {
+        id: newId('signin'),
+        providerId,
+        method,
+        state: 'running',
+        error: null,
+      };
       signIns.set(session.id, session);
-      setTimeout(() => m.emit('signIn.output', { signInId: session.id, data: 'Open https://example.com/device and enter the code ABCD-1234\r\n' }), 50);
+      setTimeout(
+        () =>
+          m.emit('signIn.output', {
+            signInId: session.id,
+            data: 'Open https://example.com/device and enter the code ABCD-1234\r\n',
+          }),
+        50,
+      );
       setTimeout(() => {
         if (signIns.get(session.id)?.state !== 'running') return;
         const done = { ...session, state: 'succeeded' as const };
         signIns.set(session.id, done);
         m.emit('signIn.changed', { session: done });
-        setConnection({ providerId, state: 'connected', method, detail: 'you@example.com', error: null, checkedAt: Date.now() });
+        setConnection({
+          providerId,
+          state: 'connected',
+          method,
+          detail: 'you@example.com',
+          error: null,
+          checkedAt: Date.now(),
+        });
       }, 2000);
       return session;
     },
@@ -574,18 +798,33 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       m.emit('signIn.changed', { session: cancelled });
       return null;
     },
-    'bots.list': ({ includeArchived }) => [...m.bots.values()].filter((b) => includeArchived || b.archivedAt === null),
+    'bots.list': ({ includeArchived }) =>
+      [...m.bots.values()].filter((b) => includeArchived || b.archivedAt === null),
     'bots.get': ({ botId }) => m.bot(botId),
     'bots.create': (input) => {
       if (!providers.some((p) => p.id === input.providerId)) throw new KozmoError('NOT_FOUND');
-      const bot = m.createBot({ name: input.name, role: input.role, instructions: input.instructions, providerId: input.providerId, kind: input.computer.kind, palette: input.avatar.palette });
-      const full = updateBot({ ...bot, avatar: input.avatar, model: input.model, autonomy: input.autonomy ?? bot.autonomy, agentCommand: input.agentCommand });
+      const bot = m.createBot({
+        name: input.name,
+        role: input.role,
+        instructions: input.instructions,
+        providerId: input.providerId,
+        kind: input.computer.kind,
+        palette: input.avatar.palette,
+      });
+      const full = updateBot({
+        ...bot,
+        avatar: input.avatar,
+        model: input.model,
+        autonomy: input.autonomy ?? bot.autonomy,
+        agentCommand: input.agentCommand,
+      });
       m.emit('computer.changed', { computer: m.computer(full.computerId) });
       return full;
     },
     'bots.update': ({ botId, patch }) => {
       const next = { ...m.bot(botId), updatedAt: Date.now() };
-      for (const [key, value] of Object.entries(patch)) if (value !== undefined) Object.assign(next, { [key]: value });
+      for (const [key, value] of Object.entries(patch))
+        if (value !== undefined) Object.assign(next, { [key]: value });
       return updateBot(next);
     },
     'bots.archive': ({ botId }) => updateBot({ ...m.bot(botId), archivedAt: Date.now() }),
@@ -594,13 +833,16 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       const bot = m.bot(botId);
       m.bots.delete(botId);
       m.computers.delete(bot.computerId);
-      for (const conversation of [...m.conversations.values()]) if (conversation.botId === botId) m.conversations.delete(conversation.id);
+      for (const conversation of [...m.conversations.values()])
+        if (conversation.botId === botId) m.conversations.delete(conversation.id);
       m.emit('bot.removed', { botId });
       m.emit('computer.removed', { computerId: bot.computerId });
       return null;
     },
     'bots.activity': () => [...m.bots.keys()].map((id) => m.activity(id)),
-    'bots.memory.read': ({ botId }) => ({ text: files(m.bot(botId).computerId).get('/MEMORY.md') ?? '' }),
+    'bots.memory.read': ({ botId }) => ({
+      text: files(m.bot(botId).computerId).get('/MEMORY.md') ?? '',
+    }),
     'bots.memory.write': ({ botId, text }) => {
       files(m.bot(botId).computerId).set('/MEMORY.md', text);
       return null;
@@ -623,7 +865,8 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       if (run) m.finish(run, 'cancelled', null);
       return updateConversation({ ...m.conversation(conversationId), archivedAt: Date.now() });
     },
-    'conversations.restore': ({ conversationId }) => updateConversation({ ...m.conversation(conversationId), archivedAt: null }),
+    'conversations.restore': ({ conversationId }) =>
+      updateConversation({ ...m.conversation(conversationId), archivedAt: null }),
     'conversations.delete': ({ conversationId }) => {
       const conversation = m.conversation(conversationId);
       const run = m.running.get(conversationId);
@@ -635,7 +878,9 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
     'conversations.items': ({ conversationId, beforeSeq, limit }) => {
       m.conversation(conversationId);
       m.flush(conversationId);
-      const all = (m.items.get(conversationId) ?? []).filter((i) => beforeSeq === null || i.seq < beforeSeq);
+      const all = (m.items.get(conversationId) ?? []).filter(
+        (i) => beforeSeq === null || i.seq < beforeSeq,
+      );
       return { items: all.slice(-limit), hasMore: all.length > limit };
     },
     'conversations.turns': ({ conversationId }) => m.turns.get(conversationId) ?? [],
@@ -646,41 +891,77 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       m.finish(run, 'cancelled', null);
       return null;
     },
-    'approvals.list': () => [...m.running.values()].flatMap((r) => (r.approval ? [r.approval] : [])),
+    'approvals.list': () =>
+      [...m.running.values()].flatMap((r) => (r.approval ? [r.approval] : [])),
     'approvals.respond': ({ approvalId, optionId }) => {
       const run = [...m.running.values()].find((r) => r.approval?.id === approvalId);
       if (!run?.approval || !run.onApproval) throw new KozmoError('APPROVAL_CLOSED');
       if (!run.approval.options.some((o) => o.id === optionId)) throw new KozmoError('VALIDATION');
-      const answered: Approval = { ...run.approval, state: 'answered', chosenOptionId: optionId, decidedAt: Date.now() };
+      const answered: Approval = {
+        ...run.approval,
+        state: 'answered',
+        chosenOptionId: optionId,
+        decidedAt: Date.now(),
+      };
       run.onApproval(optionId);
       return answered;
     },
-    'computers.engine': () => ({ state: 'found', name: 'Docker Engine', version: '28.0.0', endpoint: 'unix:///var/run/docker.sock', installHint: null, error: null }),
+    'computers.engine': () => ({
+      state: 'found',
+      name: 'Docker Engine',
+      version: '28.0.0',
+      endpoint: 'unix:///var/run/docker.sock',
+      installHint: null,
+      error: null,
+    }),
     'computers.list': () => [...m.computers.values()],
     'computers.get': ({ computerId }) => m.computer(computerId),
-    'computers.start': ({ computerId }) => setComputer({ ...m.computer(computerId), state: 'running' }),
-    'computers.stop': ({ computerId }) => setComputer({ ...m.computer(computerId), state: 'stopped' }),
-    'computers.reset': ({ computerId }) => setComputer({ ...m.computer(computerId), state: 'stopped' }),
+    'computers.start': ({ computerId }) =>
+      setComputer({ ...m.computer(computerId), state: 'running' }),
+    'computers.stop': ({ computerId }) =>
+      setComputer({ ...m.computer(computerId), state: 'stopped' }),
+    'computers.reset': ({ computerId }) =>
+      setComputer({ ...m.computer(computerId), state: 'stopped' }),
     'computers.erase': ({ computerId }) => {
       m.files.set(computerId, new Map());
       return setComputer({ ...m.computer(computerId), state: 'missing' });
     },
     'computers.stats': ({ computerId }) => ({
-      computerId, cpuPercent: 3.5, memoryBytes: 512 * 1024 * 1024, memoryLimitBytes: 4 * 1024 * 1024 * 1024, diskBytes: 1024 * 1024 * 1024, processCount: 7,
+      computerId,
+      cpuPercent: 3.5,
+      memoryBytes: 512 * 1024 * 1024,
+      memoryLimitBytes: 4 * 1024 * 1024 * 1024,
+      diskBytes: 1024 * 1024 * 1024,
+      processCount: 7,
     }),
     'computers.shareFolder': ({ computerId, name, readOnly }) => {
       const computer = m.computer(computerId);
-      return setComputer({ ...computer, sharedFolders: [...computer.sharedFolders, { name, hostPath: `/home/you/${name}`, readOnly }] });
+      return setComputer({
+        ...computer,
+        sharedFolders: [
+          ...computer.sharedFolders,
+          { name, hostPath: `/home/you/${name}`, readOnly },
+        ],
+      });
     },
     'computers.unshareFolder': ({ computerId, name }) => {
       const computer = m.computer(computerId);
-      return setComputer({ ...computer, sharedFolders: computer.sharedFolders.filter((f) => f.name !== name) });
+      return setComputer({
+        ...computer,
+        sharedFolders: computer.sharedFolders.filter((f) => f.name !== name),
+      });
     },
     'computers.files.list': ({ computerId, path }) => fileEntries(files(computerId), path),
     'computers.files.read': ({ computerId, path, maxBytes }) => {
       const content = files(computerId).get(path);
       if (content === undefined) throw new KozmoError('FILE_NOT_FOUND');
-      return { path, encoding: 'text', content: content.slice(0, maxBytes), sizeBytes: content.length, truncated: content.length > maxBytes };
+      return {
+        path,
+        encoding: 'text',
+        content: content.slice(0, maxBytes),
+        sizeBytes: content.length,
+        truncated: content.length > maxBytes,
+      };
     },
     'computers.files.write': ({ computerId, path, text }) => {
       files(computerId).set(path, text);
@@ -700,7 +981,8 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
     },
     'computers.files.remove': ({ computerId, path }) => {
       const map = files(computerId);
-      for (const key of [...map.keys()]) if (key === path || key.startsWith(`${path}/`)) map.delete(key);
+      for (const key of [...map.keys()])
+        if (key === path || key.startsWith(`${path}/`)) map.delete(key);
       return null;
     },
     'computers.files.upload': () => [],
@@ -714,7 +996,10 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
     },
     'terminals.write': ({ terminalId, data }) => {
       if (!terminals.has(terminalId)) throw new KozmoError('NOT_FOUND');
-      m.emit('terminal.data', { terminalId, data: data.replace(/\r?\n?$/, '\r\n') + 'root@kozmo:~# ' });
+      m.emit('terminal.data', {
+        terminalId,
+        data: data.replace(/\r?\n?$/, '\r\n') + 'root@kozmo:~# ',
+      });
       return null;
     },
     'terminals.resize': () => null,
@@ -726,7 +1011,10 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
 }
 
 /** Creates the mock API and its backend. */
-export function createMockApi(options: MockApiOptions = {}): { api: KozmoApi; backend: MockBackend } {
+export function createMockApi(options: MockApiOptions = {}): {
+  api: KozmoApi;
+  backend: MockBackend;
+} {
   const backend = new MockBackend(options);
   const handlers = mockHandlers(backend);
   const bridge: KozmoBridge = {
@@ -748,8 +1036,8 @@ export function createMockApi(options: MockApiOptions = {}): { api: KozmoApi; ba
   };
   const api = createApiClient(
     bridge,
-    options.onListenerError ?? ((event, error) => console.error(`Listener for ${event} failed`, error)),
+    options.onListenerError ??
+      ((event, error) => console.error(`Listener for ${event} failed`, error)),
   );
   return { api, backend };
 }
-

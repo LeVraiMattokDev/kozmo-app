@@ -48,10 +48,7 @@ export interface KozmoBridge {
 
 /** The full set of handlers. A missing call is a compile error. */
 export type CallHandlers<Ctx> = {
-  [C in CallName]: (
-    input: CallParsedInput<C>,
-    ctx: Ctx,
-  ) => Promise<CallOutput<C>> | CallOutput<C>;
+  [C in CallName]: (input: CallParsedInput<C>, ctx: Ctx) => Promise<CallOutput<C>> | CallOutput<C>;
 };
 
 export interface DispatchOptions {

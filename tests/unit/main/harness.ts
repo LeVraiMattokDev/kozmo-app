@@ -1,7 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { CallInput, CallName, CallOutput, EventName, EventPayload } from '../../../src/shared/api';
+import type {
+  CallInput,
+  CallName,
+  CallOutput,
+  EventName,
+  EventPayload,
+} from '../../../src/shared/api';
 import { KozmoError } from '../../../src/shared/errors';
 import { checkEventPayload, dispatchCall, type EventSink } from '../../../src/shared/ipc';
 import { Core, type Platform } from '../../../src/main/core';
@@ -38,7 +44,10 @@ export class EventLog implements EventSink {
   waitFor(check: () => boolean, timeoutMs = 15_000, label = 'condition'): Promise<void> {
     if (check()) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), timeoutMs);
+      const timer = setTimeout(
+        () => reject(new Error(`Timed out waiting for ${label}`)),
+        timeoutMs,
+      );
       this.#waiters.push({
         check,
         resolve: () => {
@@ -68,9 +77,9 @@ export function fakePlatform(overrides: Partial<Platform> = {}): Platform {
     },
     quit: () => undefined,
     secrets: {
-      isAvailable: () => true,
-      encrypt: (text) => new TextEncoder().encode(`enc:${text}`),
-      decrypt: (data) => new TextDecoder().decode(data).slice(4),
+      isAvailable: () => Promise.resolve(true),
+      encrypt: (text) => Promise.resolve(new TextEncoder().encode(`enc:${text}`)),
+      decrypt: (data) => Promise.resolve(new TextDecoder().decode(data).slice(4)),
     },
     ...overrides,
   };
@@ -85,7 +94,11 @@ export interface TestCore {
 }
 
 export function createTestCore(
-  options: { dataDir?: string; timeouts?: Partial<AgentTimeouts>; platform?: Partial<Platform> } = {},
+  options: {
+    dataDir?: string;
+    timeouts?: Partial<AgentTimeouts>;
+    platform?: Partial<Platform>;
+  } = {},
 ): TestCore {
   const dataDir = options.dataDir ?? mkdtempSync(path.join(tmpdir(), 'kozmo-core-'));
   const events = new EventLog();
@@ -96,7 +109,13 @@ export function createTestCore(
     nodeExecutable: process.execPath,
     fakeAgentPath,
     includeDevelopmentProviders: true,
-    timeouts: { cancelGraceMs: 800, inactivityMs: 60_000, initializeMs: 10_000, sessionMs: 10_000, ...options.timeouts },
+    timeouts: {
+      cancelGraceMs: 800,
+      inactivityMs: 60_000,
+      initializeMs: 10_000,
+      sessionMs: 10_000,
+      ...options.timeouts,
+    },
     log: () => undefined,
   });
   let closed = false;
@@ -127,7 +146,12 @@ export function removeDir(dir: string): void {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
-export const avatar = { body: 'round', face: 'smile', palette: 'ocean', accessory: 'none' } as const;
+export const avatar = {
+  body: 'round',
+  face: 'smile',
+  palette: 'ocean',
+  accessory: 'none',
+} as const;
 
 export async function createFakeBot(
   t: TestCore,

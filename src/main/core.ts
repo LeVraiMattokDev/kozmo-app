@@ -17,7 +17,7 @@ import {
 } from '../shared/model';
 import { ItemBatcher, realScheduler, type Scheduler } from './agents/batcher';
 import { AgentManager, defaultTimeouts, type AgentTimeouts } from './agents/manager';
-import type { ComputerTerminal } from './computers/computer';
+import type { Computer, ComputerTerminal } from './computers/computer';
 import { detectEngine } from './computers/container';
 import { computerPathBase } from './computers/paths';
 import { execHost } from './computers/process';
@@ -44,10 +44,11 @@ export interface Platform {
     close(): void;
   };
   quit(): void;
+  /** The OS keychain, through Electron `safeStorage`. */
   secrets: {
-    isAvailable(): boolean;
-    encrypt(text: string): Uint8Array;
-    decrypt(data: Uint8Array): string;
+    isAvailable(): Promise<boolean>;
+    encrypt(text: string): Promise<Uint8Array>;
+    decrypt(data: Uint8Array): Promise<string>;
   };
 }
 
@@ -102,7 +103,9 @@ export class Core {
 
   constructor(options: CoreOptions) {
     this.#options = options;
-    this.#providers = new ProviderRegistry({ includeDevelopment: options.includeDevelopmentProviders });
+    this.#providers = new ProviderRegistry({
+      includeDevelopment: options.includeDevelopmentProviders,
+    });
     let services: Services | null = null;
     let startupError: UserError | null = null;
     try {
@@ -125,7 +128,8 @@ export class Core {
     const batcher = new ItemBatcher(
       {
         persist: (items) => store.saveItems(items, Date.now()),
-        deliver: (conversationId, changes) => events.emit('item.upsert', { conversationId, changes }),
+        deliver: (conversationId, changes) =>
+          events.emit('item.upsert', { conversationId, changes }),
       },
       this.#options.scheduler ?? realScheduler,
     );
@@ -136,7 +140,10 @@ export class Core {
       providers: this.#providers,
       batcher,
       timeouts: { ...defaultTimeouts, ...this.#options.timeouts },
-      launchVariables: () => ({ node: this.#options.nodeExecutable, fakeAgent: this.#options.fakeAgentPath }),
+      launchVariables: () => ({
+        node: this.#options.nodeExecutable,
+        fakeAgent: this.#options.fakeAgentPath,
+      }),
       credentialsEnv: (providerId) => this.#credentialsEnv(store, providerId),
       clientVersion: this.#options.platform.appVersion,
       newId: randomUUID,
@@ -224,13 +231,15 @@ export class Core {
     return connection;
   }
 
-  #credentialsEnv(store: Store, providerId: string): Record<string, string> {
+  async #credentialsEnv(store: Store, providerId: string): Promise<Record<string, string>> {
     const manifest = this.#providers.get(providerId);
     const apiKey = manifest.signIn.find((s) => s.method === 'api-key');
     if (apiKey?.method !== 'api-key' || apiKey.delivery.kind !== 'env') return {};
     const secret = store.getSecret(providerId);
-    if (!secret || !this.#options.platform.secrets.isAvailable()) return {};
-    return { [apiKey.delivery.variable]: this.#options.platform.secrets.decrypt(secret) };
+    if (!secret) return {};
+    const { secrets } = this.#options.platform;
+    if (!(await secrets.isAvailable())) throw new KozmoError('SECURE_STORAGE_UNAVAILABLE');
+    return { [apiKey.delivery.variable]: await secrets.decrypt(secret) };
   }
 
   #firstRun(update?: (state: FirstRunState) => FirstRunState): FirstRunState {
@@ -249,7 +258,7 @@ export class Core {
     return entry.terminal;
   }
 
-  async #computerFor(computerId: string): Promise<import('./computers/computer').Computer> {
+  async #computerFor(computerId: string): Promise<Computer> {
     const computer = this.#s.computers.get(computerId);
     await computer.ensure();
     return computer;
@@ -321,7 +330,8 @@ export class Core {
 
       // Providers and connections
       'providers.list': () => this.#providers.list().map((m) => this.#providers.info(m)),
-      'providers.models': ({ providerId }) => this.#providers.get(providerId).models.map((m) => ({ ...m })),
+      'providers.models': ({ providerId }) =>
+        this.#providers.get(providerId).models.map((m) => ({ ...m })),
       'connections.list': () => this.#providers.list().map((m) => this.#connection(m.id)),
       'connections.check': async ({ providerId }) => {
         const manifest = this.#providers.get(providerId);
@@ -336,10 +346,19 @@ export class Core {
           });
         }
         if (localLogin?.method === 'local-login') {
-          if (localLogin.check === null) return this.#saveConnection({ ...this.#defaultConnection(manifest), checkedAt: Date.now() });
+          if (localLogin.check === null)
+            return this.#saveConnection({
+              ...this.#defaultConnection(manifest),
+              checkedAt: Date.now(),
+            });
           this.#saveConnection({ ...current, state: 'checking' });
           const result = await execHost(
-            { command: localLogin.check.command, args: localLogin.check.args, cwd: homedir(), env: { ...process.env, ...localLogin.check.env } },
+            {
+              command: localLogin.check.command,
+              args: localLogin.check.args,
+              cwd: homedir(),
+              env: { ...process.env, ...localLogin.check.env },
+            },
             { timeoutMs: 30_000 },
           ).catch(() => null);
           const ok = result?.exitCode === 0;
@@ -354,13 +373,14 @@ export class Core {
         }
         return current;
       },
-      'connections.setApiKey': ({ providerId, apiKey }) => {
+      'connections.setApiKey': async ({ providerId, apiKey }) => {
         const manifest = this.#providers.get(providerId);
         if (!manifest.signIn.some((s) => s.method === 'api-key')) {
           throw new KozmoError('VALIDATION', `${manifest.name} does not use an API key.`);
         }
-        if (!platform.secrets.isAvailable()) throw new KozmoError('SECURE_STORAGE_UNAVAILABLE');
-        const encrypted = platform.secrets.encrypt(apiKey);
+        if (!(await platform.secrets.isAvailable()))
+          throw new KozmoError('SECURE_STORAGE_UNAVAILABLE');
+        const encrypted = await platform.secrets.encrypt(apiKey);
         return this.#s.store.transaction(() => {
           const connection = this.#saveConnection({
             providerId,
@@ -377,15 +397,24 @@ export class Core {
       'connections.disconnect': ({ providerId }) => {
         const manifest = this.#providers.get(providerId);
         this.#s.store.setSecret(providerId, null);
-        return this.#saveConnection({ ...this.#defaultConnection(manifest), checkedAt: Date.now() });
+        return this.#saveConnection({
+          ...this.#defaultConnection(manifest),
+          checkedAt: Date.now(),
+        });
       },
       'connections.signIn.start': ({ providerId, method }) => {
         const manifest = this.#providers.get(providerId);
         if (!manifest.signIn.some((s) => s.method === method)) {
-          throw new KozmoError('VALIDATION', `${manifest.name} does not offer this way to sign in.`);
+          throw new KozmoError(
+            'VALIDATION',
+            `${manifest.name} does not offer this way to sign in.`,
+          );
         }
         // NOT IMPLEMENTED YET: subscription sign-in runs in a short-lived container computer.
-        throw new KozmoError('NOT_AVAILABLE_YET', 'Signing in with a subscription is not available in this version of Kozmo yet.');
+        throw new KozmoError(
+          'NOT_AVAILABLE_YET',
+          'Signing in with a subscription is not available in this version of Kozmo yet.',
+        );
       },
       'connections.signIn.input': () => {
         throw new KozmoError('NOT_FOUND', 'This sign-in has ended.');
@@ -405,7 +434,10 @@ export class Core {
         const manifest = this.#providers.get(input.providerId);
         this.#providers.assertSupports(manifest, input.computer.kind);
         if (input.computer.kind === 'container') {
-          throw new KozmoError('NOT_AVAILABLE_YET', 'Container computers are not available in this version of Kozmo yet. Use a local computer.');
+          throw new KozmoError(
+            'NOT_AVAILABLE_YET',
+            'Container computers are not available in this version of Kozmo yet. Use a local computer.',
+          );
         }
         if (manifest.start === null && input.agentCommand === null) {
           throw new KozmoError('VALIDATION', 'Give the command that starts this agent.');
@@ -447,7 +479,9 @@ export class Core {
         });
         events.emit('computer.changed', { computer: toPublicComputer(computer) });
         this.#emitBot(bot);
-        this.#firstRun((s) => (s.steps.bot === 'pending' ? { ...s, steps: { ...s.steps, bot: 'done' } } : s));
+        this.#firstRun((s) =>
+          s.steps.bot === 'pending' ? { ...s, steps: { ...s.steps, bot: 'done' } } : s,
+        );
         return bot;
       },
       'bots.update': async ({ botId, patch }) => {
@@ -456,10 +490,15 @@ export class Core {
         for (const [key, value] of Object.entries(patch)) {
           if (value !== undefined) Object.assign(next, { [key]: value });
         }
-        const providerChanged = next.providerId !== current.providerId || JSON.stringify(next.agentCommand) !== JSON.stringify(current.agentCommand);
+        const providerChanged =
+          next.providerId !== current.providerId ||
+          JSON.stringify(next.agentCommand) !== JSON.stringify(current.agentCommand);
         if (providerChanged) {
           const manifest = this.#providers.get(next.providerId);
-          this.#providers.assertSupports(manifest, this.#s.computers.record(current.computerId).kind);
+          this.#providers.assertSupports(
+            manifest,
+            this.#s.computers.record(current.computerId).kind,
+          );
           if (manifest.start === null && next.agentCommand === null) {
             throw new KozmoError('VALIDATION', 'Give the command that starts this agent.');
           }
@@ -518,7 +557,9 @@ export class Core {
         const bot = this.#bot(botId);
         const computer = await this.#computerFor(bot.computerId);
         try {
-          const read = await computer.files.read(memoryPath(computer.homePath), { maxBytes: 1_000_000 });
+          const read = await computer.files.read(memoryPath(computer.homePath), {
+            maxBytes: 1_000_000,
+          });
           return { text: Buffer.from(read.data).toString('utf8') };
         } catch (error) {
           if (error instanceof KozmoError && error.code === 'FILE_NOT_FOUND') return { text: '' };
@@ -557,7 +598,12 @@ export class Core {
         return conversation;
       },
       'conversations.rename': ({ conversationId, title }) => {
-        const next = { ...this.#conversation(conversationId), title, titleIsCustom: true, updatedAt: Date.now() };
+        const next = {
+          ...this.#conversation(conversationId),
+          title,
+          titleIsCustom: true,
+          updatedAt: Date.now(),
+        };
         this.#s.store.updateConversation(next);
         this.#emitConversation(next);
         return next;
@@ -600,7 +646,8 @@ export class Core {
 
       // Approvals
       'approvals.list': () => this.#s.agents.pendingApprovals(),
-      'approvals.respond': ({ approvalId, optionId }) => this.#s.agents.respond(approvalId, optionId),
+      'approvals.respond': ({ approvalId, optionId }) =>
+        this.#s.agents.respond(approvalId, optionId),
 
       // Computers
       'computers.engine': () => detectEngine(),
@@ -640,22 +687,32 @@ export class Core {
       'computers.shareFolder': async ({ computerId, name, readOnly }) => {
         const record = this.#s.computers.record(computerId);
         if (record.kind === 'local') {
-          throw new KozmoError('VALIDATION', 'A local computer already works on this machine; there is nothing to share.');
+          throw new KozmoError(
+            'VALIDATION',
+            'A local computer already works on this machine; there is nothing to share.',
+          );
         }
         if (record.sharedFolders.some((f) => f.name === name)) throw new KozmoError('FILE_EXISTS');
         const picked = await platform.pickFolder('Share a folder');
         if (picked === null) return null;
-        const next = { ...record, sharedFolders: [...record.sharedFolders, { name, hostPath: picked, readOnly }] };
+        const next = {
+          ...record,
+          sharedFolders: [...record.sharedFolders, { name, hostPath: picked, readOnly }],
+        };
         this.#s.computers.update(next);
         return toPublicComputer(next);
       },
       'computers.unshareFolder': ({ computerId, name }) => {
         const record = this.#s.computers.record(computerId);
-        const next = { ...record, sharedFolders: record.sharedFolders.filter((f) => f.name !== name) };
+        const next = {
+          ...record,
+          sharedFolders: record.sharedFolders.filter((f) => f.name !== name),
+        };
         this.#s.computers.update(next);
         return toPublicComputer(next);
       },
-      'computers.files.list': async ({ computerId, path: p }) => (await this.#computerFor(computerId)).files.list(p),
+      'computers.files.list': async ({ computerId, path: p }) =>
+        (await this.#computerFor(computerId)).files.list(p),
       'computers.files.read': async ({ computerId, path: p, maxBytes }) => {
         const computer = await this.#computerFor(computerId);
         const read = await computer.files.read(p, { maxBytes });
@@ -691,7 +748,8 @@ export class Core {
         const computer = await this.#computerFor(computerId);
         const picked = await platform.pickFilesToUpload();
         const written: string[] = [];
-        for (const hostPath of picked) written.push(await computer.files.upload(hostPath, directory));
+        for (const hostPath of picked)
+          written.push(await computer.files.upload(hostPath, directory));
         return written;
       },
       'computers.files.download': async ({ computerId, path: p }) => {

@@ -133,8 +133,10 @@ export class Transcript {
   #turnId: string | null = null;
   /** The id of the most recently created item, to know when a text run is interrupted. */
   #lastItemId: string | null = null;
-  #text: { item: Extract<Item, { type: 'bot-message' | 'thought' }>; messageId: string | null } | null =
-    null;
+  #text: {
+    item: Extract<Item, { type: 'bot-message' | 'thought' }>;
+    messageId: string | null;
+  } | null = null;
   readonly #tools = new Map<string, ToolCallItem>();
   readonly #terminals = new Map<string, Set<string>>();
   #plan: PlanItem | null = null;
@@ -209,7 +211,11 @@ export class Transcript {
     return item;
   }
 
-  updateApproval(item: ApprovalRequestItem, state: ApprovalState, chosenOptionId: string | null): ApprovalRequestItem {
+  updateApproval(
+    item: ApprovalRequestItem,
+    state: ApprovalState,
+    chosenOptionId: string | null,
+  ): ApprovalRequestItem {
     const next: ApprovalRequestItem = { ...item, state, chosenOptionId };
     this.#emit(next);
     return next;
@@ -260,7 +266,8 @@ export class Transcript {
     if (isNew || update.kind !== undefined) {
       if (update.kind !== null) item = { ...item, kind: mapToolKind(update.kind) };
     }
-    if (update.title !== undefined && update.title !== null) item = { ...item, title: update.title };
+    if (update.title !== undefined && update.title !== null)
+      item = { ...item, title: update.title };
     if (update.status !== undefined && update.status !== null) {
       item = { ...item, status: mapToolStatus(update.status) };
     }
@@ -270,7 +277,8 @@ export class Transcript {
         ...item,
         locations: update.locations.map((l) => ({ path: l.path, line: l.line ?? null })),
       };
-      if (item.input === null && update.locations[0]) item = { ...item, input: update.locations[0].path };
+      if (item.input === null && update.locations[0])
+        item = { ...item, input: update.locations[0].path };
     }
     if (update.content) {
       const texts: string[] = [];
@@ -280,7 +288,10 @@ export class Transcript {
         if (content.type === 'content') {
           texts.push(contentBlockToText(content.content));
         } else if (content.type === 'diff') {
-          const oldText = content.oldText === undefined || content.oldText === null ? null : clipHead(content.oldText);
+          const oldText =
+            content.oldText === undefined || content.oldText === null
+              ? null
+              : clipHead(content.oldText);
           const newText = clipHead(content.newText);
           diffs.push({
             path: content.path,
@@ -335,7 +346,11 @@ export class Transcript {
   apply(update: acp.SessionUpdate): UpdateEffects {
     switch (update.sessionUpdate) {
       case 'agent_message_chunk':
-        this.#appendText('bot-message', contentBlockToText(update.content), update.messageId ?? null);
+        this.#appendText(
+          'bot-message',
+          contentBlockToText(update.content),
+          update.messageId ?? null,
+        );
         return {};
       case 'agent_thought_chunk':
         this.#appendText('thought', contentBlockToText(update.content), update.messageId ?? null);
@@ -355,7 +370,9 @@ export class Transcript {
           priority: e.priority,
           status: e.status === 'in_progress' ? 'in-progress' : e.status,
         }));
-        this.#plan = this.#plan ? { ...this.#plan, entries } : { ...this.#base(), type: 'plan', entries };
+        this.#plan = this.#plan
+          ? { ...this.#plan, entries }
+          : { ...this.#base(), type: 'plan', entries };
         this.#emit(this.#plan);
         return {};
       }
@@ -371,8 +388,15 @@ export class Transcript {
       case 'session_info_update':
         return update.title ? { title: update.title.slice(0, 200) } : {};
       case 'notice': {
-        const level = update.severity === 'error' ? 'error' : update.severity === 'warning' ? 'warning' : 'info';
-        const message = update.description ? `${update.title}: ${update.description}` : update.title;
+        const level =
+          update.severity === 'error'
+            ? 'error'
+            : update.severity === 'warning'
+              ? 'warning'
+              : 'info';
+        const message = update.description
+          ? `${update.title}: ${update.description}`
+          : update.title;
         this.notice(level, message.slice(0, 2000));
         return {};
       }

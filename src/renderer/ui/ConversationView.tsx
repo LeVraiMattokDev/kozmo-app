@@ -14,7 +14,11 @@ export function ConversationView() {
   const run = useKozmo((s) => s.run);
 
   if (!botId || !bot) {
-    return <div className="flex flex-1 items-center justify-center text-muted">Pick a bot, or create one.</div>;
+    return (
+      <div className="flex flex-1 items-center justify-center text-muted">
+        Pick a bot, or create one.
+      </div>
+    );
   }
 
   const newConversation = (): void => {
@@ -27,8 +31,12 @@ export function ConversationView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b border-line px-4 py-2">
-        <h1 className="font-semibold" data-testid="bot-title">{bot.name}</h1>
-        <label className="sr-only" htmlFor="conversation-select">Conversation</label>
+        <h1 className="font-semibold" data-testid="bot-title">
+          {bot.name}
+        </h1>
+        <label className="sr-only" htmlFor="conversation-select">
+          Conversation
+        </label>
         <select
           id="conversation-select"
           data-testid="conversation-select"
@@ -41,7 +49,12 @@ export function ConversationView() {
             <ConversationOption key={id} conversationId={id} />
           ))}
         </select>
-        <button type="button" data-testid="new-conversation" onClick={newConversation} className="rounded-kz border border-line px-2 py-1 text-sm">
+        <button
+          type="button"
+          data-testid="new-conversation"
+          onClick={newConversation}
+          className="rounded-kz border border-line px-2 py-1 text-sm"
+        >
           New conversation
         </button>
       </header>
@@ -51,7 +64,9 @@ export function ConversationView() {
           <Composer conversationId={conversationId} />
         </>
       ) : (
-        <div className="flex flex-1 items-center justify-center text-muted">Start a conversation with {bot.name}.</div>
+        <div className="flex flex-1 items-center justify-center text-muted">
+          Start a conversation with {bot.name}.
+        </div>
       )}
     </div>
   );

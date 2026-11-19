@@ -27,10 +27,19 @@ function lastTurn(t: TestCore, conversationId: string): Turn | undefined {
     .at(-1);
 }
 
-async function waitForTurnEnd(t: TestCore, conversationId: string, turnId: string, timeoutMs = 15_000): Promise<Turn> {
+async function waitForTurnEnd(
+  t: TestCore,
+  conversationId: string,
+  turnId: string,
+  timeoutMs = 15_000,
+): Promise<Turn> {
   await t.events.waitFor(
     () => {
-      const turn = t.events.of('turn.changed').map((e) => e.turn).filter((x) => x.id === turnId).at(-1);
+      const turn = t.events
+        .of('turn.changed')
+        .map((e) => e.turn)
+        .filter((x) => x.id === turnId)
+        .at(-1);
       return turn !== undefined && ['completed', 'cancelled', 'failed'].includes(turn.state);
     },
     timeoutMs,
@@ -41,18 +50,28 @@ async function waitForTurnEnd(t: TestCore, conversationId: string, turnId: strin
   return turn;
 }
 
-async function send(t: TestCore, conversationId: string, text: string): Promise<{ turn: Turn; items: Item[] }> {
+async function send(
+  t: TestCore,
+  conversationId: string,
+  text: string,
+): Promise<{ turn: Turn; items: Item[] }> {
   const { turn } = await t.call('conversations.send', { conversationId, text });
   const ended = await waitForTurnEnd(t, conversationId, turn.id);
-  const { items } = await t.call('conversations.items', { conversationId, beforeSeq: null, limit: 1000 });
+  const { items } = await t.call('conversations.items', {
+    conversationId,
+    beforeSeq: null,
+    limit: 1000,
+  });
   return { turn: ended, items: items.filter((i) => i.turnId === turn.id) };
 }
 
 function botText(items: Item[]): string {
-  return items
-    .filter((i) => i.type === 'bot-message')
-    .map((i) => (i.type === 'bot-message' ? i.text : ''))
-    .join('');
+  return items.flatMap((i) => (i.type === 'bot-message' ? [i.text] : [])).join('');
+}
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('Expected a value');
+  return value;
 }
 
 describe('ACP client against the fake agent', () => {
@@ -62,7 +81,11 @@ describe('ACP client against the fake agent', () => {
     const { turn, items } = await send(t, conversationId, 'hello there');
     expect(turn.state).toBe('completed');
     expect(turn.stopReason).toBe('end_turn');
-    expect(turn.usage).toMatchObject({ contextUsed: 1234, contextSize: 200000, costCurrency: 'USD' });
+    expect(turn.usage).toMatchObject({
+      contextUsed: 1234,
+      contextSize: 200000,
+      costCurrency: 'USD',
+    });
     expect(items.map((i) => i.type)).toEqual(['user-message', 'bot-message']);
     expect(botText(items)).toBe('You said: hello there');
     const conversation = await t.call('conversations.get', { conversationId });
@@ -88,7 +111,8 @@ describe('ACP client against the fake agent', () => {
         const seq = change.op === 'upsert' ? change.item.seq : change.seq;
         expect(seq).toBeGreaterThanOrEqual(lastSeq);
         lastSeq = seq;
-        if (change.op === 'upsert' && change.item.type === 'bot-message') rebuilt = change.item.text;
+        if (change.op === 'upsert' && change.item.type === 'bot-message')
+          rebuilt = change.item.text;
         if (change.op === 'append') rebuilt += change.text;
       }
     }
@@ -127,9 +151,24 @@ describe('ACP client against the fake agent', () => {
     const tools = items.filter((i): i is ToolCallItem => i.type === 'tool-call');
     const byId = new Map(tools.map((tool) => [tool.toolCallId, tool]));
     expect([...byId.keys()].sort()).toEqual(
-      ['delete-1', 'edit-1', 'exec-1', 'fetch-1', 'move-1', 'other-1', 'read-1', 'search-1', 'think-1'].sort(),
+      [
+        'delete-1',
+        'edit-1',
+        'exec-1',
+        'fetch-1',
+        'move-1',
+        'other-1',
+        'read-1',
+        'search-1',
+        'think-1',
+      ].sort(),
     );
-    expect(byId.get('read-1')).toMatchObject({ kind: 'read', status: 'completed', output: '# Readme\n', input: 'README.md' });
+    expect(byId.get('read-1')).toMatchObject({
+      kind: 'read',
+      status: 'completed',
+      output: '# Readme\n',
+      input: 'README.md',
+    });
     expect(byId.get('edit-1')?.diffs).toHaveLength(2);
     expect(byId.get('edit-1')?.diffs[1]).toMatchObject({ oldText: null, newText: 'export {};\n' });
     expect(byId.get('fetch-1')).toMatchObject({ kind: 'fetch', status: 'failed' });
@@ -143,22 +182,52 @@ describe('ACP client against the fake agent', () => {
     const t = setup();
     const { conversationId, botId } = await createFakeBot(t);
     const { turn } = await t.call('conversations.send', { conversationId, text: 'permission' });
-    await t.events.waitFor(() => lastTurn(t, conversationId)?.state === 'waiting-approval', 10_000, 'approval');
-    expect(t.events.of('bot.activity').at(-1)?.activity).toEqual({ botId, state: 'waiting', conversationId });
+    await t.events.waitFor(
+      () => lastTurn(t, conversationId)?.state === 'waiting-approval',
+      10_000,
+      'approval',
+    );
+    expect(t.events.of('bot.activity').at(-1)?.activity).toEqual({
+      botId,
+      state: 'waiting',
+      conversationId,
+    });
     const [approval] = await t.call('approvals.list', {});
-    expect(approval).toMatchObject({ toolKind: 'execute', title: 'Run rm -rf build', state: 'pending' });
-    expect(approval?.options.map((o) => o.kind)).toEqual(['allow-once', 'allow-always', 'deny-once']);
+    expect(approval).toMatchObject({
+      toolKind: 'execute',
+      title: 'Run rm -rf build',
+      state: 'pending',
+    });
+    expect(approval?.options.map((o) => o.kind)).toEqual([
+      'allow-once',
+      'allow-always',
+      'deny-once',
+    ]);
 
-    await expect(t.call('approvals.respond', { approvalId: approval!.id, optionId: 'nope' })).rejects.toMatchObject({ code: 'VALIDATION' });
-    const answered = await t.call('approvals.respond', { approvalId: approval!.id, optionId: 'allow' });
+    await expect(
+      t.call('approvals.respond', { approvalId: must(approval).id, optionId: 'nope' }),
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+    const answered = await t.call('approvals.respond', {
+      approvalId: must(approval).id,
+      optionId: 'allow',
+    });
     expect(answered.state).toBe('answered');
     const ended = await waitForTurnEnd(t, conversationId, turn.id);
     expect(ended.state).toBe('completed');
-    const { items } = await t.call('conversations.items', { conversationId, beforeSeq: null, limit: 100 });
+    const { items } = await t.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 100,
+    });
     expect(botText(items)).toBe('Permission granted (allow).');
-    expect(items.find((i) => i.type === 'approval-request')).toMatchObject({ state: 'answered', chosenOptionId: 'allow' });
+    expect(items.find((i) => i.type === 'approval-request')).toMatchObject({
+      state: 'answered',
+      chosenOptionId: 'allow',
+    });
     expect(t.events.of('bot.activity').at(-1)?.activity.state).toBe('idle');
-    await expect(t.call('approvals.respond', { approvalId: approval!.id, optionId: 'allow' })).rejects.toMatchObject({ code: 'APPROVAL_CLOSED' });
+    await expect(
+      t.call('approvals.respond', { approvalId: must(approval).id, optionId: 'allow' }),
+    ).rejects.toMatchObject({ code: 'APPROVAL_CLOSED' });
   });
 
   it('tells the agent when the person denies', async () => {
@@ -167,9 +236,13 @@ describe('ACP client against the fake agent', () => {
     const { turn } = await t.call('conversations.send', { conversationId, text: 'permission' });
     await t.events.waitFor(() => lastTurn(t, conversationId)?.state === 'waiting-approval');
     const [approval] = await t.call('approvals.list', {});
-    await t.call('approvals.respond', { approvalId: approval!.id, optionId: 'reject' });
+    await t.call('approvals.respond', { approvalId: must(approval).id, optionId: 'reject' });
     await waitForTurnEnd(t, conversationId, turn.id);
-    const { items } = await t.call('conversations.items', { conversationId, beforeSeq: null, limit: 100 });
+    const { items } = await t.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 100,
+    });
     expect(botText(items)).toBe('Permission denied, so I did nothing.');
   });
 
@@ -187,7 +260,9 @@ describe('ACP client against the fake agent', () => {
     const { items } = await send(t, conversationId, 'files');
     expect(botText(items)).toBe('Files: wrote, read "line two", outside refused.');
     const computer = await t.call('computers.get', { computerId });
-    expect(readFileSync(path.join(computer.localPath!, 'notes.txt'), 'utf8')).toBe('line one\nline two\nline three\n');
+    expect(readFileSync(path.join(must(computer.localPath), 'notes.txt'), 'utf8')).toBe(
+      'line one\nline two\nline three\n',
+    );
   });
 
   it('fails the turn with a notice when the agent reports an error', async () => {
@@ -217,15 +292,24 @@ describe('ACP client against the fake agent', () => {
   it('cancels a turn the agent honours', async () => {
     const t = setup();
     const { conversationId } = await createFakeBot(t);
-    const { turn } = await t.call('conversations.send', { conversationId, text: 'slow seconds=30' });
+    const { turn } = await t.call('conversations.send', {
+      conversationId,
+      text: 'slow seconds=30',
+    });
     await t.events.waitFor(() => lastTurn(t, conversationId)?.state === 'running');
-    await t.events.waitFor(() => t.events.of('item.upsert').some((e) => e.changes.some((c) => c.op === 'upsert' && c.item.type === 'bot-message')));
+    await t.events.waitFor(() =>
+      t.events
+        .of('item.upsert')
+        .some((e) => e.changes.some((c) => c.op === 'upsert' && c.item.type === 'bot-message')),
+    );
     const started = performance.now();
     await t.call('conversations.cancel', { conversationId });
     const ended = await waitForTurnEnd(t, conversationId, turn.id);
     expect(ended.state).toBe('cancelled');
     expect(performance.now() - started).toBeLessThan(700);
-    await expect(t.call('conversations.cancel', { conversationId })).rejects.toMatchObject({ code: 'NO_TURN_IN_PROGRESS' });
+    await expect(t.call('conversations.cancel', { conversationId })).rejects.toMatchObject({
+      code: 'NO_TURN_IN_PROGRESS',
+    });
     // The same agent process keeps serving.
     const next = await send(t, conversationId, 'remember');
     expect(next.turn.state).toBe('completed');
@@ -235,7 +319,11 @@ describe('ACP client against the fake agent', () => {
     const t = setup({ timeouts: { cancelGraceMs: 500 } });
     const { conversationId } = await createFakeBot(t);
     const { turn } = await t.call('conversations.send', { conversationId, text: 'hang' });
-    await t.events.waitFor(() => t.events.of('item.upsert').some((e) => e.changes.some((c) => c.op === 'upsert' && c.item.type === 'bot-message')));
+    await t.events.waitFor(() =>
+      t.events
+        .of('item.upsert')
+        .some((e) => e.changes.some((c) => c.op === 'upsert' && c.item.type === 'bot-message')),
+    );
     const started = performance.now();
     await t.call('conversations.cancel', { conversationId });
     const ended = await waitForTurnEnd(t, conversationId, turn.id);
@@ -243,8 +331,15 @@ describe('ACP client against the fake agent', () => {
     expect(ended.state).toBe('cancelled');
     expect(elapsed).toBeGreaterThanOrEqual(450);
     expect(elapsed).toBeLessThan(5000);
-    const { items } = await t.call('conversations.items', { conversationId, beforeSeq: null, limit: 100 });
-    expect(items.at(-1)).toMatchObject({ type: 'notice', message: 'The bot did not stop in time, so Kozmo stopped its program.' });
+    const { items } = await t.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 100,
+    });
+    expect(items.at(-1)).toMatchObject({
+      type: 'notice',
+      message: 'The bot did not stop in time, so Kozmo stopped its program.',
+    });
     const next = await send(t, conversationId, 'remember');
     expect(next.turn.state).toBe('completed');
   });
@@ -266,7 +361,11 @@ describe('ACP client against the fake agent', () => {
     const ended = await waitForTurnEnd(t, conversationId, turn.id);
     expect(ended.state).toBe('cancelled');
     expect(await t.call('approvals.list', {})).toEqual([]);
-    const { items } = await t.call('conversations.items', { conversationId, beforeSeq: null, limit: 100 });
+    const { items } = await t.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 100,
+    });
     expect(items.find((i) => i.type === 'approval-request')).toMatchObject({ state: 'cancelled' });
   });
 
@@ -274,13 +373,20 @@ describe('ACP client against the fake agent', () => {
     const t = setup();
     const { conversationId } = await createFakeBot(t);
     await t.call('conversations.send', { conversationId, text: 'slow seconds=5' });
-    await expect(t.call('conversations.send', { conversationId, text: 'again' })).rejects.toMatchObject({ code: 'TURN_IN_PROGRESS' });
+    await expect(
+      t.call('conversations.send', { conversationId, text: 'again' }),
+    ).rejects.toMatchObject({ code: 'TURN_IN_PROGRESS' });
     await t.call('conversations.cancel', { conversationId });
   });
 
   it('gives the agent the bot instructions and model', async () => {
     const t = setup();
-    const { conversationId } = await createFakeBot(t, { name: 'Grace', role: 'Archivist', instructions: 'Keep things tidy.', model: 'fake-large' });
+    const { conversationId } = await createFakeBot(t, {
+      name: 'Grace',
+      role: 'Archivist',
+      instructions: 'Keep things tidy.',
+      model: 'fake-large',
+    });
     const system = await send(t, conversationId, 'system');
     expect(botText(system.items)).toContain('You are Grace, Archivist.');
     expect(botText(system.items)).toContain('Keep things tidy.');
@@ -295,7 +401,10 @@ describe('ACP client against the fake agent', () => {
     await send(t, conversationId, 'title to=Quarterly');
     expect((await t.call('conversations.get', { conversationId })).title).toBe('Quarterly');
     const notice = await send(t, conversationId, 'notice');
-    expect(notice.items.find((i) => i.type === 'notice')).toMatchObject({ level: 'warning', message: 'Heads up: This is a notice.' });
+    expect(notice.items.find((i) => i.type === 'notice')).toMatchObject({
+      level: 'warning',
+      message: 'Heads up: This is a notice.',
+    });
   });
 
   it('loads the agent session after the app restarts', async () => {
@@ -305,12 +414,20 @@ describe('ACP client against the fake agent', () => {
     await first.close();
 
     const second = setup({ dataDir: first.dataDir });
-    const items = await second.call('conversations.items', { conversationId, beforeSeq: null, limit: 100 });
+    const items = await second.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 100,
+    });
     expect(items.items.map((i) => i.type)).toEqual(['user-message', 'bot-message']);
     const next = await send(second, conversationId, 'remember');
     expect(botText(next.items)).toBe('This session has 1 earlier prompts.');
     // History replayed by session/load was not added to the transcript again.
-    const after = await second.call('conversations.items', { conversationId, beforeSeq: null, limit: 100 });
+    const after = await second.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 100,
+    });
     expect(after.items).toHaveLength(4);
   });
 
@@ -319,13 +436,29 @@ describe('ACP client against the fake agent', () => {
     const { conversationId } = await createFakeBot(t);
     await t.close();
     const store = new Store(Database.open(path.join(t.dataDir, 'kozmo.db')));
-    store.saveTurn({ id: 'open-turn', conversationId, state: 'running', stopReason: null, usage: null, error: null, startedAt: 1, endedAt: null });
+    store.saveTurn({
+      id: 'open-turn',
+      conversationId,
+      state: 'running',
+      stopReason: null,
+      usage: null,
+      error: null,
+      startedAt: 1,
+      endedAt: null,
+    });
     store.db.close();
 
     const again = setup({ dataDir: t.dataDir });
     const turns = await again.call('conversations.turns', { conversationId });
-    expect(turns.find((x) => x.id === 'open-turn')).toMatchObject({ state: 'cancelled', error: { code: 'APP_CLOSING' } });
-    const { items } = await again.call('conversations.items', { conversationId, beforeSeq: null, limit: 10 });
+    expect(turns.find((x) => x.id === 'open-turn')).toMatchObject({
+      state: 'cancelled',
+      error: { code: 'APP_CLOSING' },
+    });
+    const { items } = await again.call('conversations.items', {
+      conversationId,
+      beforeSeq: null,
+      limit: 10,
+    });
     expect(items.at(-1)).toMatchObject({ type: 'notice', code: 'APP_CLOSING' });
   });
 
@@ -335,7 +468,11 @@ describe('ACP client against the fake agent', () => {
     const { turn } = await t.call('conversations.send', { conversationId, text: 'hang' });
     await t.events.waitFor(() => lastTurn(t, conversationId)?.state === 'running');
     await t.close();
-    const final = t.events.of('turn.changed').map((e) => e.turn).filter((x) => x.id === turn.id).at(-1);
+    const final = t.events
+      .of('turn.changed')
+      .map((e) => e.turn)
+      .filter((x) => x.id === turn.id)
+      .at(-1);
     expect(final?.state).toBe('cancelled');
   });
 });
@@ -343,17 +480,32 @@ describe('ACP client against the fake agent', () => {
 describe('Core API', () => {
   it('rejects invalid input before any handler runs', async () => {
     const t = setup();
-    await expect(t.call('bots.get', { botId: '../etc' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(t.call('bots.get', { botId: '../etc' })).rejects.toMatchObject({
+      code: 'VALIDATION',
+    });
     await expect(t.call('bots.list', {} as never)).rejects.toMatchObject({ code: 'VALIDATION' });
-    await expect(t.call('computers.files.read', { computerId: 'x', path: '/../a', maxBytes: 10 })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(
+      t.call('computers.files.read', { computerId: 'x', path: '/../a', maxBytes: 10 }),
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('refuses unsafe links', async () => {
     const opened: string[] = [];
-    const t = setup({ platform: { openExternal: (url) => { opened.push(url); return Promise.resolve(); } } });
+    const t = setup({
+      platform: {
+        openExternal: (url) => {
+          opened.push(url);
+          return Promise.resolve();
+        },
+      },
+    });
     await t.call('app.openExternal', { url: 'https://example.com/a' });
-    await expect(t.call('app.openExternal', { url: 'file:///etc/passwd' })).rejects.toMatchObject({ code: 'UNSAFE_URL' });
-    await expect(t.call('app.openExternal', { url: 'javascript:alert(1)' })).rejects.toMatchObject({ code: 'UNSAFE_URL' });
+    await expect(t.call('app.openExternal', { url: 'file:///etc/passwd' })).rejects.toMatchObject({
+      code: 'UNSAFE_URL',
+    });
+    await expect(t.call('app.openExternal', { url: 'javascript:alert(1)' })).rejects.toMatchObject({
+      code: 'UNSAFE_URL',
+    });
     expect(opened).toEqual(['https://example.com/a']);
   });
 
@@ -364,16 +516,22 @@ describe('Core API', () => {
     await t.call('bots.memory.write', { botId, text: '# Memory\n' });
     expect((await t.call('bots.memory.read', { botId })).text).toBe('# Memory\n');
     await t.call('computers.files.write', { computerId, path: '/docs/a.txt', text: 'hi' });
-    expect((await t.call('computers.files.list', { computerId, path: '/' })).map((e) => e.name)).toEqual(['docs', 'MEMORY.md']);
-    expect(await t.call('computers.files.read', { computerId, path: '/docs/a.txt', maxBytes: 100 })).toMatchObject({ encoding: 'text', content: 'hi' });
+    expect(
+      (await t.call('computers.files.list', { computerId, path: '/' })).map((e) => e.name),
+    ).toEqual(['docs', 'MEMORY.md']);
+    expect(
+      await t.call('computers.files.read', { computerId, path: '/docs/a.txt', maxBytes: 100 }),
+    ).toMatchObject({ encoding: 'text', content: 'hi' });
 
     await t.call('conversations.archive', { conversationId });
-    await expect(t.call('conversations.send', { conversationId, text: 'x' })).rejects.toMatchObject({ code: 'CONVERSATION_ARCHIVED' });
+    await expect(t.call('conversations.send', { conversationId, text: 'x' })).rejects.toMatchObject(
+      { code: 'CONVERSATION_ARCHIVED' },
+    );
     await t.call('bots.archive', { botId });
     expect(await t.call('bots.list', { includeArchived: false })).toEqual([]);
     const computer = await t.call('computers.get', { computerId });
     await t.call('bots.delete', { botId, eraseFiles: true });
-    expect(existsSync(computer.localPath!)).toBe(false);
+    expect(existsSync(must(computer.localPath))).toBe(false);
     await expect(t.call('bots.get', { botId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
@@ -381,20 +539,37 @@ describe('Core API', () => {
     const t = setup();
     await expect(
       t.call('bots.create', {
-        name: 'Box', avatar: { body: 'round', face: 'smile', palette: 'ocean', accessory: 'none' }, role: '', instructions: '',
-        providerId: 'custom', model: null, autonomy: null, computer: { kind: 'container', image: null },
+        name: 'Box',
+        avatar: { body: 'round', face: 'smile', palette: 'ocean', accessory: 'none' },
+        role: '',
+        instructions: '',
+        providerId: 'custom',
+        model: null,
+        autonomy: null,
+        computer: { kind: 'container', image: null },
         agentCommand: { command: 'agent', args: [], env: {} },
       }),
     ).rejects.toMatchObject({ code: 'NOT_AVAILABLE_YET' });
     expect((await t.call('computers.engine', {})).state).toBe('missing');
-    await expect(t.call('connections.signIn.start', { providerId: 'custom', method: 'subscription', cols: 80, rows: 24 })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(
+      t.call('connections.signIn.start', {
+        providerId: 'custom',
+        method: 'subscription',
+        cols: 80,
+        rows: 24,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('runs a custom agent command', async () => {
     const t = setup();
     const { conversationId } = await createFakeBot(t, {
       providerId: 'custom',
-      agentCommand: { command: process.execPath, args: [path.resolve('tests/fake-agent/agent.mjs')], env: {} },
+      agentCommand: {
+        command: process.execPath,
+        args: [path.resolve('tests/fake-agent/agent.mjs')],
+        env: {},
+      },
     });
     const { items } = await send(t, conversationId, 'hi custom');
     expect(botText(items)).toBe('You said: hi custom');
@@ -417,9 +592,20 @@ describe('Core API', () => {
     const { computerId } = await createFakeBot(t);
     const terminal = await t.call('computers.openTerminal', { computerId, cols: 80, rows: 24 });
     expect(terminal.tty).toBe(false);
-    await t.call('terminals.write', { terminalId: terminal.id, data: process.platform === 'win32' ? 'echo kozmo-terminal\r\n' : 'echo kozmo-terminal\n' });
-    await t.events.waitFor(() => t.events.of('terminal.data').some((e) => e.data.includes('kozmo-terminal')), 10_000, 'terminal output');
+    await t.call('terminals.write', {
+      terminalId: terminal.id,
+      data: process.platform === 'win32' ? 'echo kozmo-terminal\r\n' : 'echo kozmo-terminal\n',
+    });
+    await t.events.waitFor(
+      () => t.events.of('terminal.data').some((e) => e.data.includes('kozmo-terminal')),
+      10_000,
+      'terminal output',
+    );
     await t.call('terminals.close', { terminalId: terminal.id });
-    await t.events.waitFor(() => t.events.of('terminal.exit').length === 1, 10_000, 'terminal exit');
+    await t.events.waitFor(
+      () => t.events.of('terminal.exit').length === 1,
+      10_000,
+      'terminal exit',
+    );
   });
 });

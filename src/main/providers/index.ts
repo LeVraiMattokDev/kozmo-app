@@ -26,7 +26,10 @@ export interface ProviderRegistryOptions {
 export class ProviderRegistry {
   readonly #providers: readonly ProviderManifest[];
 
-  constructor(options: ProviderRegistryOptions, providers: readonly ProviderManifest[] = allProviders) {
+  constructor(
+    options: ProviderRegistryOptions,
+    providers: readonly ProviderManifest[] = allProviders,
+  ) {
     this.#providers = providers.filter((p) => options.includeDevelopment || !p.developmentOnly);
   }
 
@@ -110,8 +113,10 @@ export function resolveAgentLaunch(
     env: Object.fromEntries(Object.entries(base.env).map(([k, v]) => [k, substitute(v, vars)])),
   };
   if (model) {
-    if (manifest.modelSelection.kind === 'arg') launch.args.push(manifest.modelSelection.flag, model);
-    if (manifest.modelSelection.kind === 'env') launch.env[manifest.modelSelection.variable] = model;
+    if (manifest.modelSelection.kind === 'arg')
+      launch.args.push(manifest.modelSelection.flag, model);
+    if (manifest.modelSelection.kind === 'env')
+      launch.env[manifest.modelSelection.variable] = model;
   }
   return launch;
 }

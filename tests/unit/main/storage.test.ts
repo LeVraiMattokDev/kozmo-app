@@ -24,7 +24,7 @@ afterEach(() => {
 function tableNames(db: Database): string[] {
   return db
     .all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-    .map((r) => String(r['name']));
+    .map((r) => (typeof r['name'] === 'string' ? r['name'] : ''));
 }
 
 describe('Database', () => {
@@ -32,7 +32,16 @@ describe('Database', () => {
     const db = Database.open(file);
     expect(db.userVersion()).toBe(migrations.length);
     expect(tableNames(db)).toEqual(
-      expect.arrayContaining(['bots', 'computers', 'conversations', 'items', 'turns', 'approvals', 'connections', 'settings']),
+      expect.arrayContaining([
+        'bots',
+        'computers',
+        'conversations',
+        'items',
+        'turns',
+        'approvals',
+        'connections',
+        'settings',
+      ]),
     );
     expect(db.get('PRAGMA journal_mode')?.['journal_mode']).toBe('wal');
     db.close();
@@ -100,14 +109,14 @@ describe('Database', () => {
     const db = Database.open(file);
     db.exec(`PRAGMA user_version = ${migrations.length + 5}`);
     db.close();
-    expect(() => Database.open(file)).toThrowError(
+    expect(() => Database.open(file)).toThrow(
       expect.objectContaining({ code: 'DATABASE_TOO_NEW' }) as Error,
     );
   });
 
   it('rejects migrations with gaps', () => {
     const gap: Migration = { version: migrations.length + 2, name: 'gap', up: () => undefined };
-    expect(() => Database.open(file, [...migrations, gap])).toThrowError(KozmoError);
+    expect(() => Database.open(file, [...migrations, gap])).toThrow(KozmoError);
   });
 
   it('rolls back a failed transaction', () => {
@@ -168,7 +177,7 @@ describe('Store', () => {
     expect(oldest.items.map((i) => i.seq)).toEqual([0, 1, 2, 3, 4]);
     expect(oldest.hasMore).toBe(false);
 
-    store.saveItems([{ ...items[0]!, type: 'bot-message', text: 'edited' }], 200);
+    store.saveItems([{ ...items[0], type: 'bot-message', text: 'edited' } as Item], 200);
     expect(store.getItem('i0')).toMatchObject({ text: 'edited' });
 
     store.deleteConversation(conversation.id);

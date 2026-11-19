@@ -39,7 +39,11 @@ export interface ConnectionEnd {
 
 const STDERR_TAIL_CHARS = 8 * 1024;
 
-export function withTimeout<T>(promise: Promise<T>, ms: number, onTimeout: () => Error): Promise<T> {
+export function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  onTimeout: () => Error,
+): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(onTimeout()), ms);
@@ -100,7 +104,11 @@ export class AgentConnection {
 
   static async start(options: AgentConnectionOptions): Promise<AgentConnection> {
     const { computer, launch, handlers, terminals, log } = options;
-    const process = await computer.spawn({ command: launch.command, args: launch.args, env: launch.env });
+    const process = await computer.spawn({
+      command: launch.command,
+      args: launch.args,
+      env: launch.env,
+    });
 
     let stderrTail = '';
     process.stderr.setEncoding('utf8');
@@ -198,14 +206,21 @@ export class AgentConnection {
       process.kill();
       connection.close(error);
       if (error instanceof KozmoError) throw error;
-      throw new KozmoError('AGENT_START_FAILED', undefined, { detail: describeError(error), cause: error });
+      throw new KozmoError('AGENT_START_FAILED', undefined, {
+        detail: describeError(error),
+        cause: error,
+      });
     }
     if (initializeResponse.protocolVersion !== acp.PROTOCOL_VERSION) {
       process.kill();
       connection.close();
-      throw new KozmoError('AGENT_PROTOCOL', 'The bot’s agent program speaks a version of ACP Kozmo does not support.', {
-        detail: `Protocol version ${initializeResponse.protocolVersion}`,
-      });
+      throw new KozmoError(
+        'AGENT_PROTOCOL',
+        'The bot’s agent program speaks a version of ACP Kozmo does not support.',
+        {
+          detail: `Protocol version ${initializeResponse.protocolVersion}`,
+        },
+      );
     }
     return new AgentConnection(process, connection, initializeResponse, ended, terminals);
   }

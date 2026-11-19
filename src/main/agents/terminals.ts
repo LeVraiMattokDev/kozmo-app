@@ -87,7 +87,9 @@ export class ClientTerminals {
     };
   }
 
-  async waitForExit(request: acp.WaitForTerminalExitRequest): Promise<acp.WaitForTerminalExitResponse> {
+  async waitForExit(
+    request: acp.WaitForTerminalExitRequest,
+  ): Promise<acp.WaitForTerminalExitResponse> {
     const exit = await this.#get(request.terminalId).process.exited;
     return { exitCode: exit.exitCode, signal: exit.signal };
   }

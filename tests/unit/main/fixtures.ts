@@ -40,7 +40,10 @@ export function makeBot(overrides: Partial<Bot> = {}): Bot {
   };
 }
 
-export function makeConversation(botId: string, overrides: Partial<Conversation> = {}): Conversation {
+export function makeConversation(
+  botId: string,
+  overrides: Partial<Conversation> = {},
+): Conversation {
   return {
     id: nextId('v'),
     botId,
