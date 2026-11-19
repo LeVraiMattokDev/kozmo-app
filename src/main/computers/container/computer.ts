@@ -464,6 +464,20 @@ export class ContainerComputer implements Computer {
       return await fn(target);
     } catch (error) {
       if (error instanceof KozmoError) throw error;
+      // The container stopped before Kozmo noticed (its lifeline has not ended yet): read its
+      // real state, start it again and retry once.
+      if (isNotRunning(error)) {
+        this.#lifeline?.abandon();
+        this.#lifeline = null;
+        await this.refresh().catch(() => undefined);
+        const again = await this.#target();
+        try {
+          return await fn(again);
+        } catch (retryError) {
+          if (retryError instanceof KozmoError) throw retryError;
+          throw this.#fail(retryError, false);
+        }
+      }
       throw this.#fail(error, false);
     }
   }
@@ -644,4 +658,13 @@ export class ContainerComputer implements Computer {
     }
     return normalizeContainerPath(normalized);
   }
+}
+
+/** The engine refused because the container is not running (Docker: 409; Podman: 500). */
+function isNotRunning(error: unknown): boolean {
+  return (
+    isEngineError(error) &&
+    (error.kind === 'conflict' || error.kind === 'server' || error.kind === 'not-found') &&
+    /not running|state improper|is paused|no such container/i.test(error.message)
+  );
 }

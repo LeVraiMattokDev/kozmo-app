@@ -39,6 +39,12 @@ describe(`container computers (${isPodman() ? 'Podman' : 'Docker'})`, () => {
   });
 
   it('prepares two computers at once on an empty tools volume, running the bootstrap once', async () => {
+    // Start from an empty tools volume, whatever ran before this file.
+    if (process.env['KOZMO_TEST_KEEP_TOOLS'] !== '1') {
+      const client = await testClient();
+      await client.removeVolume('kozmo-test-tools');
+      client.close();
+    }
     const a = await createContainerBot(t);
     const b = await createContainerBot(t, { name: 'Second' });
     computerId = a.computerId;
