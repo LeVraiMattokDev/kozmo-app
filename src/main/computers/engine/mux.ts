@@ -74,14 +74,28 @@ export function encodeFrame(stream: number, data: Buffer | string): Buffer {
   return Buffer.concat([head, payload]);
 }
 
+/** What each of the two streams buffers before the socket is paused. */
+const HIGH_WATER_MARK = 1024 * 1024;
+
 /**
  * Splits a multiplexed stream into stdout and stderr streams. Both end when the source ends;
- * a malformed stream destroys both with the error.
+ * a malformed stream destroys both with the error. The source is paused while either stream is
+ * full and nobody reads it, so a program that floods its output is slowed down instead of
+ * filling Kozmo's memory.
  */
 export function demultiplex(source: Readable): { stdout: PassThrough; stderr: PassThrough } {
-  const stdout = new PassThrough();
-  const stderr = new PassThrough();
+  const stdout = new PassThrough({ highWaterMark: HIGH_WATER_MARK });
+  const stderr = new PassThrough({ highWaterMark: HIGH_WATER_MARK });
   const decoder = new FrameDecoder();
+  const full = new Set<PassThrough>();
+  const release = (sink: PassThrough): void => {
+    if (full.delete(sink) && full.size === 0) source.resume();
+  };
+  for (const sink of [stdout, stderr]) {
+    sink.on('drain', () => release(sink));
+    // A stream nobody will ever read again must not hold the socket back.
+    sink.on('close', () => release(sink));
+  }
   source.on('data', (chunk: Buffer) => {
     let frames: Frame[];
     try {
@@ -93,8 +107,13 @@ export function demultiplex(source: Readable): { stdout: PassThrough; stderr: Pa
       return;
     }
     for (const frame of frames) {
-      if (frame.stream === 1) stdout.write(frame.data);
-      else if (frame.stream === 2 || frame.stream === 3) stderr.write(frame.data);
+      const sink =
+        frame.stream === 1 ? stdout : frame.stream === 2 || frame.stream === 3 ? stderr : null;
+      if (!sink || sink.destroyed || sink.writableEnded) continue;
+      if (!sink.write(frame.data)) {
+        full.add(sink);
+        source.pause();
+      }
     }
   });
   const end = (): void => {

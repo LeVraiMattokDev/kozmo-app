@@ -69,6 +69,22 @@ describe('the multiplexed stream decoder', () => {
     expect(err.join('')).toBe('E\nengine error');
   });
 
+  it('stops reading the socket while nobody reads what it already delivered', async () => {
+    const source = new PassThrough();
+    const { stdout } = demultiplex(source);
+    const frame = encodeFrame(1, Buffer.alloc(64 * 1024, 120));
+    for (let i = 0; i < 64; i++) source.write(frame);
+    await new Promise((r) => setImmediate(r));
+    // Nothing reads stdout: the socket must be paused rather than buffered into memory.
+    expect(source.isPaused()).toBe(true);
+    expect(stdout.readableLength).toBeLessThan(4 * 1024 * 1024);
+    let received = 0;
+    stdout.on('data', (chunk: Buffer) => (received += chunk.length));
+    source.end();
+    await new Promise((r) => stdout.once('end', r));
+    expect(received).toBe(64 * 64 * 1024);
+  });
+
   it('destroys both streams on a broken stream', async () => {
     const source = new PassThrough();
     const { stdout, stderr } = demultiplex(source);
