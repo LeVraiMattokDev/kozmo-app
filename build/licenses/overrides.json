@@ -1,0 +1,9 @@
+{
+  "react-remove-scroll-bar@2.3.8": {
+    "license": "MIT",
+    "file": "react-remove-scroll-bar.txt",
+    "why": "The npm package declares MIT but ships no licence file.",
+    "source": "https://github.com/theKashey/react-remove-scroll-bar/blob/master/LICENSE",
+    "retrieved": "2026-11-19"
+  }
+}
