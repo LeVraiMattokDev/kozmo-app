@@ -25,6 +25,8 @@
 //   oversize                                 sends values beyond every limit Kozmo stores
 //   flood                                    asks for huge terminal output and many terminals
 //   huge                                     a reply of several megabytes
+//   latency [chunks=40] [delay=100]          streams chunks stamped with the time they left
+//                                            the agent (⟨t=<ms since epoch>⟩), for measuring
 //   paths                                    names files by the paths it sees (titles, a diff,
 //                                            locations, terminal output, a notice, streamed text
 //                                            in one-character pieces)
@@ -648,6 +650,17 @@ async function runPrompt(session, prompt) {
     case 'model':
       await streamReply(`Model: ${session.model}`);
       return finish();
+    case 'latency': {
+      const chunks = Number(opts.chunks ?? 40);
+      const delay = Number(opts.delay ?? 100);
+      for (let i = 0; i < chunks && !session.cancelled; i++) {
+        const text = `⟨t=${Date.now()}⟩ `;
+        reply += text;
+        say(session, text);
+        await sleep(delay);
+      }
+      return finish();
+    }
     case 'paths': {
       const file = path.join(session.cwd, 'src', 'app.ts');
       toolCall(session, 'path-edit', {

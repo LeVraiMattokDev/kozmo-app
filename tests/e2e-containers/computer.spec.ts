@@ -1,7 +1,7 @@
 /**
  * A bot with an isolated computer on the real engine, driven through the real app.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -184,6 +184,10 @@ test('first run finds Docker; an isolated computer is prepared with progress and
     await expect.poll(() => computerState(page), { timeout: 180_000 }).toBe('running');
     await send(page, 'files name=../shared/project/from-bot.txt');
     await waitForTurnState(page, 'completed');
+    // Written through the share, and handed back to this user on this machine.
+    const written = path.join(shared, 'from-bot.txt');
+    expect(readFileSync(written, 'utf8')).toBe('line one\nline two\nline three\n');
+    expect(statSync(written).uid).toBe(process.getuid?.() ?? statSync(written).uid);
     await shot(page, 'c11-shared-rw');
     await sharedTab.getByRole('switch', { name: /Read only for \/shared\/project/ }).click();
     await expect(folders.getByText('Read only', { exact: true }).first()).toBeVisible();
@@ -193,6 +197,9 @@ test('first run finds Docker; an isolated computer is prepared with progress and
       timeout: 180_000,
     });
     await expect.poll(() => computerState(page), { timeout: 180_000 }).toBe('running');
+    await send(page, 'files name=../shared/project/refused.txt');
+    await waitForTurnState(page, 'failed');
+    expect(existsSync(path.join(shared, 'refused.txt'))).toBe(false);
     await shot(page, 'c12-shared-ro');
 
     // Stop, start, reset, erase.
@@ -203,6 +210,7 @@ test('first run finds Docker; an isolated computer is prepared with progress and
     await page.getByRole('button', { name: 'Computer actions' }).click();
     await page.getByRole('menuitem', { name: 'Reset…' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Reset computer' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0, { timeout: 180_000 });
     await expect.poll(() => computerState(page), { timeout: 180_000 }).toMatch(/stopped|running/);
     await shot(page, 'c13-after-reset');
     await page.getByRole('button', { name: 'Computer actions' }).click();
@@ -210,6 +218,7 @@ test('first run finds Docker; an isolated computer is prepared with progress and
     const erase = page.getByRole('alertdialog');
     await erase.getByRole('textbox').fill('Iso');
     await erase.getByRole('button', { name: 'Erase computer' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0, { timeout: 180_000 });
     await expect.poll(() => computerState(page), { timeout: 180_000 }).toMatch(/stopped|running/);
 
     // Quit while the computer is being prepared again, then come back.
