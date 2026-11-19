@@ -90,6 +90,8 @@ function start(): void {
 
   const events: EventSink = {
     emit<E extends EventName>(name: E, payload: EventPayload<E>): void {
+      if (name === 'settings.changed')
+        applyWindowTheme((payload as EventPayload<'settings.changed'>).settings.theme);
       if (isDevelopment) {
         const problem = checkEventPayload(name, payload);
         if (problem) log(`Event ${name} does not match its schema: ${problem}`);
@@ -251,6 +253,10 @@ function start(): void {
         : {}),
     });
 
+    // The native window frame follows the theme chosen in Kozmo.
+    void Promise.resolve(core.handlers['settings.get']({}, undefined))
+      .then((settings) => applyWindowTheme(settings.theme))
+      .catch(() => undefined);
     mainWindow = createWindow();
     for (const name of [
       'maximize',
@@ -283,8 +289,15 @@ function start(): void {
       minHeight: 480,
       show: false,
       title: 'Kozmo',
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#111214' : '#fafafa',
+      // The interface's canvas colour, so the window never flashes another colour.
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#101115' : '#fbfbfc',
       autoHideMenuBar: true,
+      // macOS: the interface draws the top bar and leaves room for the traffic lights, which
+      // sit centred in its 48 px header. Windows and Linux keep the system frame, which handles
+      // snapping, resizing edges and window managers best.
+      ...(process.platform === 'darwin'
+        ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 17 } }
+        : {}),
       webPreferences: {
         preload: path.join(import.meta.dirname, '../preload/index.cjs'),
         contextIsolation: true,
@@ -314,6 +327,11 @@ function start(): void {
     else void window.loadFile(path.join(import.meta.dirname, '../renderer/index.html'));
     return window;
   }
+}
+
+/** Lets the system frame (title bar, menus, dialogs) use the theme chosen in Kozmo. */
+function applyWindowTheme(theme: 'system' | 'dark' | 'light'): void {
+  nativeTheme.themeSource = theme;
 }
 
 function hardenWebContents(contents: WebContents): void {
