@@ -30,7 +30,9 @@ const stateLabel: Record<TurnState, string> = {
 
 type Block =
   | { kind: 'none' }
-  | { kind: 'disconnected'; provider: string }
+  | { kind: 'disconnected'; provider: string; ways: string }
+  | { kind: 'engine-missing'; message: string }
+  | { kind: 'not-installed'; provider: string; hint: string | null }
   | { kind: 'checking'; provider: string }
   | { kind: 'computer-busy'; label: string }
   | { kind: 'computer-error'; message: string; computerId: string }
@@ -87,7 +89,11 @@ export function Composer({
 
   const canQueue = conversationId !== null && (busy || block.kind === 'computer-busy');
   const blocked =
-    block.kind === 'disconnected' || block.kind === 'checking' || block.kind === 'archived';
+    block.kind === 'disconnected' ||
+    block.kind === 'checking' ||
+    block.kind === 'archived' ||
+    block.kind === 'engine-missing' ||
+    block.kind === 'not-installed';
 
   const send = async (): Promise<void> => {
     const message = text.trim();
@@ -160,7 +166,33 @@ export function Composer({
               </Button>
             }
           >
-            Connect it so {botName} can answer. Your message is kept.
+            Connect it with {block.ways} so {botName} can answer. Your message is kept.
+          </Callout>
+        ) : block.kind === 'engine-missing' ? (
+          <Callout
+            tone="warning"
+            className="mb-2"
+            title="The container engine is not running"
+            action={
+              <Button
+                size="sm"
+                icon={<RotateCw size={14} aria-hidden />}
+                onClick={() => void store.getState().refreshEngine()}
+              >
+                Check again
+              </Button>
+            }
+          >
+            {block.message} Your message is kept.
+          </Callout>
+        ) : block.kind === 'not-installed' ? (
+          <Callout
+            tone="warning"
+            className="mb-2"
+            title={`${block.provider} is not installed on this machine`}
+          >
+            {botName} works on this machine and needs {block.provider} there.{' '}
+            {block.hint ? <span className="font-mono text-xs text-fg">{block.hint}</span> : null}
           </Callout>
         ) : block.kind === 'computer-error' ? (
           <Callout
@@ -248,13 +280,37 @@ function computeBlock(s: KozmoState, botId: string, conversationId: string | nul
     return { kind: 'archived' };
   const provider = s.providers.find((p) => p.id === bot.providerId);
   const connection = s.connections[bot.providerId];
+  const computer = s.computers[bot.computerId];
+  const kind = computer?.kind ?? 'container';
   if (connection?.state === 'checking')
     return { kind: 'checking', provider: provider?.name ?? 'The agent' };
-  if (connection && connection.state !== 'connected')
-    return { kind: 'disconnected', provider: provider?.name ?? 'The agent' };
-  const computer = s.computers[bot.computerId];
+  // A bot on this machine uses the agent's own sign-in there; free models need none at all.
+  const needsConnection = kind === 'container' && !(provider?.worksWithoutSignIn ?? false);
+  if (needsConnection && connection && connection.state !== 'connected') {
+    const ways = (provider?.connectionMethods ?? [])
+      .filter((m) => m.computerKinds.includes('container'))
+      .map((m) => (m.method === 'api-key' ? 'an API key' : `your ${m.label}`));
+    return {
+      kind: 'disconnected',
+      provider: provider?.name ?? 'The agent',
+      ways: ways.length > 0 ? ways.join(' or ') : 'its sign-in',
+    };
+  }
+  if (kind === 'local' && provider?.local && !provider.local.found)
+    return { kind: 'not-installed', provider: provider.name, hint: provider.local.installHint };
+  if (kind === 'container' && (s.engine?.state === 'missing' || s.engine?.state === 'error'))
+    return {
+      kind: 'engine-missing',
+      message: s.engineSeen
+        ? `The container engine stopped, so ${possessive(bot.name)} computer is out of reach. Start it again; Kozmo reconnects by itself.`
+        : `${bot.name} works in an isolated computer, which needs a container engine. ${s.engine.error?.message ?? ''}`.trim(),
+    };
+  const progress = computer ? s.progress[computer.id]?.latest : undefined;
   if (computer?.state === 'creating')
-    return { kind: 'computer-busy', label: `${possessive(bot.name)} computer is being prepared` };
+    return {
+      kind: 'computer-busy',
+      label: progress ? progress.label : `${possessive(bot.name)} computer is being prepared`,
+    };
   if (computer?.state === 'starting')
     return { kind: 'computer-busy', label: `${possessive(bot.name)} computer is starting` };
   if (computer?.state === 'error')

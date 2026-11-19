@@ -32,6 +32,7 @@ import {
 import { Callout, Pill, Skeleton, type Tone } from '../primitives/States';
 import { ActivityFeed } from './ActivityFeed';
 import { FileBrowser } from './FileBrowser';
+import { Preparation } from './Preparation';
 import { SharedFolders } from './SharedFolders';
 
 const TerminalTab = lazy(() => import('./TerminalTab'));
@@ -361,23 +362,10 @@ function StatusArea({
       </div>
     );
   }
-  if (computer.state === 'creating') {
+  if (computer.state === 'creating' || computer.state === 'starting') {
     return (
-      <div className="shrink-0 px-4 pt-4 pb-1" role="status">
-        <div className="text-sm text-fg">Preparing {possessive(botName)} computer</div>
-        <p className="mt-0.5 text-xs text-fg-2">
-          Setting up its system and tools. The first computer takes a minute or two; the next ones
-          are faster.
-        </p>
-        <div className="kz-progress mt-3" aria-hidden />
-      </div>
-    );
-  }
-  if (computer.state === 'starting') {
-    return (
-      <div className="shrink-0 px-4 pt-4 pb-1" role="status">
-        <div className="text-sm text-fg">Starting</div>
-        <div className="kz-progress mt-3" aria-hidden />
+      <div className="shrink-0 px-4 pt-4 pb-1">
+        <Preparation computerId={computer.id} botName={botName} state={computer.state} />
       </div>
     );
   }

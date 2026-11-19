@@ -257,6 +257,9 @@ function TurnFooter({ conversationId, botId }: { conversationId: string; botId: 
   const turn = useKozmo((s) => s.latestTurn[conversationId]);
   const bot = useKozmo((s) => s.bots[botId]);
   const computerState = useKozmo((s) => (bot ? s.computers[bot.computerId]?.state : undefined));
+  const progressLabel = useKozmo((s) =>
+    bot ? (s.progress[bot.computerId]?.latest.label ?? null) : null,
+  );
   const lastIsStreamingText = useKozmo((s) => {
     const transcript = s.transcripts[conversationId];
     const last = transcript?.items[transcript.itemIds[transcript.itemIds.length - 1] ?? ''];
@@ -292,6 +295,11 @@ function TurnFooter({ conversationId, botId }: { conversationId: string; botId: 
       <div className="flex h-6 items-center gap-2.5 text-sm text-fg-2" role="status">
         <Avatar avatar={bot.avatar} size={18} mood="working" />
         <span>{label}</span>
+        {turn.state === 'queued' && progressLabel ? (
+          <span className="min-w-0 truncate text-fg-3" data-testid="footer-progress">
+            {progressLabel}
+          </span>
+        ) : null}
         <span className="kz-dots flex items-center gap-1 text-fg-3" aria-hidden>
           <span />
           <span />

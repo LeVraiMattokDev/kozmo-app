@@ -158,6 +158,29 @@ function Frame() {
     };
   }, []);
 
+  // The engine going away or coming back is news for anyone with a bot in an isolated computer.
+  useEffect(
+    () =>
+      store.subscribe((state, previous) => {
+        const now = state.engine;
+        const before = previous.engine;
+        if (!now || !before || now.state === before.state) return;
+        const hasContainers = Object.values(state.computers).some((c) => c.kind === 'container');
+        if (!hasContainers) return;
+        const name = now.name ?? before.name ?? 'The container engine';
+        if (before.state === 'found' && (now.state === 'missing' || now.state === 'error'))
+          useUi.getState().toast({
+            tone: 'error',
+            title: `${name} stopped`,
+            message:
+              'Bots with their own computer wait until it is back. Kozmo reconnects by itself.',
+          });
+        else if (now.state === 'found' && previous.engineSeen && before.state !== 'checking')
+          useUi.getState().toast({ tone: 'success', title: `${name} is back` });
+      }),
+    [store],
+  );
+
   // Errors recorded by store actions become toasts.
   const errorSerial = useKozmo((s) => s.errorSerial);
   useEffect(() => {
