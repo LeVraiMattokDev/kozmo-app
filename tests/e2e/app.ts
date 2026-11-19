@@ -232,8 +232,14 @@ export async function openComputer(
   page: Page,
   tab: 'Activity' | 'Terminal' | 'Files' | 'Shared',
 ): Promise<Locator> {
+  // Whether the panel is open is the toggle's state. Never infer it from what is visible at
+  // one instant: while a dialog or menu is open or closing, the rest of the app is hidden from
+  // assistive technology (so from role locators) without the panel going anywhere, and clicking
+  // the toggle then would close the panel.
+  const toggle = page.getByTestId('toggle-computer');
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   const panel = page.getByRole('tablist', { name: 'Computer views' });
-  if (!(await panel.isVisible())) await page.getByTestId('toggle-computer').click();
   try {
     await panel.getByRole('tab', { name: tab }).click({ timeout: 10_000 });
   } catch (error) {

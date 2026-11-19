@@ -163,6 +163,7 @@ test('first run finds Docker; an isolated computer is prepared with progress and
     await page.getByRole('menuitem', { name: 'Delete…' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
     await expect(tree.getByRole('treeitem', { name: /kept\.txt/ })).toHaveCount(0);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await shot(page, 'c10-files');
 
     // Share a folder read-write, then switch it to read-only.
