@@ -214,8 +214,9 @@ export default {
       'xdg-utils',
     ],
     // fpm turns off rpm's automatic requires and provides, so the app's private libraries
-    // (libffmpeg.so and others) are neither required from nor offered to other packages.
-    fpm: linuxPackageFiles,
+    // (libffmpeg.so and others) are neither required from nor offered to other packages. rpm only
+    // removes the folders a package owns: own the app's, or uninstalling leaves them behind.
+    fpm: ['--directories', '/opt/Kozmo', ...linuxPackageFiles],
   },
   pacman: {
     ...linuxScripts,
@@ -261,10 +262,9 @@ export default {
   },
 
   win: {
-    target: [
-      { target: 'nsis', arch: ['x64', 'arm64'] },
-      { target: 'zip', arch: ['x64', 'arm64'] },
-    ],
+    // One architecture per run (`--x64`, `--arm64`; the host's by default): given both, NSIS
+    // would merge them into one installer of twice the size.
+    target: ['nsis', 'zip'],
     icon: 'build/icon.ico',
     legalTrademarks: 'Kozmo',
     ...(azureSigning ? { azureSignOptions: azureSigning } : {}),
