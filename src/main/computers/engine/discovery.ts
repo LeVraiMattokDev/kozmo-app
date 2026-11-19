@@ -362,17 +362,20 @@ export async function discoverEngine(
 ): Promise<DiscoveryResult> {
   const { candidates, invalid } = engineCandidates(environment, explicit);
   const results: ProbeResult[] = [];
+  if (invalid.some((i) => i.label === 'Your setting')) return { engine: null, results, invalid };
   for (const candidate of candidates) {
     // Skip sockets that do not exist without connecting (named pipes cannot be checked this way).
+    // The person's own setting is authoritative: never silently use something else.
+    const authoritative = candidate.label === 'Your setting';
     if (candidate.endpoint.kind === 'unix' && !environment.exists(candidate.endpoint.path)) {
       results.push({ candidate, outcome: 'absent', detail: 'no socket', engine: null });
+      if (authoritative) return { engine: null, results, invalid };
       continue;
     }
     const result = await probe(candidate);
     results.push(result);
     if (result.engine) return { engine: result.engine, results, invalid };
-    // The person's own setting is authoritative: do not silently use something else.
-    if (candidate.label === 'Your setting') return { engine: null, results, invalid };
+    if (authoritative) return { engine: null, results, invalid };
   }
   return { engine: null, results, invalid };
 }

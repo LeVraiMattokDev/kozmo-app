@@ -367,6 +367,11 @@ export class Core {
     services.store.db.close();
   }
 
+  /** The live computer behind a computer id (integration tests and diagnostics). */
+  liveComputer(computerId: string): Computer {
+    return this.#s.computers.get(computerId);
+  }
+
   /** The engine objects' names (tests). */
   get engineNames(): EngineNames | null {
     return this.#services?.names ?? null;
@@ -606,8 +611,15 @@ export class Core {
           }
           autonomySetup(manifest, kind, next.autonomy);
         }
-        if (next.autonomy !== current.autonomy && !providerChanged) {
-          // The session mode follows the autonomy: restart the bot's agents.
+        const sessionChanged =
+          next.autonomy !== current.autonomy ||
+          next.model !== current.model ||
+          next.instructions !== current.instructions ||
+          next.name !== current.name ||
+          next.role !== current.role;
+        if (sessionChanged && !providerChanged) {
+          // The brief, the model and the session mode are given when a session starts or loads:
+          // restart the bot's agents so the next message uses the new ones.
           await this.#s.agents.closeBot(botId);
         }
         if (providerChanged) {

@@ -310,8 +310,16 @@ export async function openTtyTerminal(
     if (closed) return;
     void target.client.resizeExec(execId, cols, rows).catch(() => undefined);
   };
-  resize(size.cols, size.rows);
   socket.resume();
+  // The first size must be in place before the person types (Podman applies it late otherwise).
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      await target.client.resizeExec(execId, size.cols, size.rows);
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
   return {
     tty: true,
     execId,
