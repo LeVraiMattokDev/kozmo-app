@@ -90,6 +90,7 @@ describe('paths shown for a local computer', () => {
       locations: [{ path: '/src/app.ts', line: 3 }],
     });
     expect(tool('path-edit').diffs[0]?.path).toBe('/src/app.ts');
+    expect(tool('path-slashless').title).toBe('/src/app.ts');
     expect(tool('path-run')).toMatchObject({ title: 'Run pwd in /', input: 'cd / && pwd' });
     expect(tool('path-run').terminalOutput?.trim()).toBe('/');
     const notice = items.find((i) => i.type === 'notice');

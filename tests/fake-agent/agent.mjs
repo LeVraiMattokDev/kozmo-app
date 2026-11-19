@@ -677,6 +677,13 @@ async function runPrompt(session, prompt) {
           textContent(`Wrote ${file}`),
         ],
       });
+      // Titled the way OpenCode does: the path without its leading slash.
+      toolCall(session, 'path-slashless', {
+        title: file.slice(1),
+        kind: 'read',
+        status: 'completed',
+        locations: [{ path: file }],
+      });
       const { terminalId } = await runTerminal(session, 'console.log(process.cwd())');
       toolCall(session, 'path-run', {
         title: `Run pwd in ${session.cwd}`,

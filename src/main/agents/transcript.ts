@@ -191,6 +191,17 @@ export class Transcript {
     return this.#roots.length === 0 ? text : hostPathsToComputerPaths(text, this.#roots);
   }
 
+  /** A tool title, which may be a host path without its leading slash ("tmp/…/app.ts"). */
+  #titleText(title: string): string {
+    const asPath = `/${title}`;
+    if (
+      !title.startsWith('/') &&
+      this.#roots.some((r) => asPath === r || asPath.startsWith(`${r}/`))
+    )
+      return this.#paths(asPath);
+    return this.#paths(title);
+  }
+
   #pathsOrNull(text: string | null): string | null {
     return text === null ? null : this.#paths(text);
   }
@@ -351,7 +362,7 @@ export class Transcript {
       if (update.kind !== null) item = { ...item, kind: mapToolKind(update.kind) };
     }
     if (update.title !== undefined && update.title !== null)
-      item = { ...item, title: this.#paths(update.title).slice(0, MAX_TITLE_CHARS) };
+      item = { ...item, title: this.#titleText(update.title).slice(0, MAX_TITLE_CHARS) };
     if (update.status !== undefined && update.status !== null) {
       item = { ...item, status: mapToolStatus(update.status) };
     }
@@ -415,6 +426,10 @@ export class Transcript {
       }
     }
     if (item.title === '') item = { ...item, title: 'Tool call' };
+    // Some agents (OpenCode) title a file tool with its path minus the leading slash
+    // ("root/hello.py"): show the computer path the location gives.
+    const located = item.locations.find((l) => l.path === `/${item.title}`);
+    if (located) item = { ...item, title: located.path };
     this.#tools.set(update.toolCallId, item);
     this.#emit(item);
   }
