@@ -3,6 +3,7 @@ import { describeError } from '../../../shared/errors';
 import type { EngineConnection } from '../engine/service';
 import type { ExecTarget } from './exec';
 import {
+  LABEL,
   PATH_ENV,
   containerSpec,
   hostPathForEngine,
@@ -62,7 +63,7 @@ export class TransientContainer {
       authVolumes: options.volumes ?? [],
       sharedFolders: [],
       limits: options.limits,
-      labels: names.labels(options.role),
+      labels: names.labels(options.role, { [LABEL.instance]: options.instanceId }),
       engine: connection.engine,
       hostPathForEngine: (p) => hostPathForEngine(p, process.platform, connection.engine),
       useTini: options.useTini,

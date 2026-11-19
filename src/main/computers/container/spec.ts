@@ -36,6 +36,8 @@ export const LABEL = {
   computer: 'app.kozmo.computer',
   spec: 'app.kozmo.spec',
   provider: 'app.kozmo.provider',
+  /** The Kozmo process a short-lived container belongs to. */
+  instance: 'app.kozmo.instance',
 } as const;
 
 export type ObjectRole = 'computer' | 'home' | 'tools' | 'auth' | 'signin' | 'installer' | 'helper';

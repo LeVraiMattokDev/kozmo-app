@@ -213,7 +213,11 @@ export class ComputerRegistry {
       for (const container of await client.listContainers(names.filters())) {
         const role = container.Labels?.[LABEL.role];
         const computerId = container.Labels?.[LABEL.computer];
-        const transient = role === 'installer' || role === 'signin' || role === 'helper';
+        // Short-lived containers this very process is using (a sign-in, the tools installer)
+        // are not leftovers, even when the engine comes back while they run.
+        const transient =
+          (role === 'installer' || role === 'signin' || role === 'helper') &&
+          container.Labels?.[LABEL.instance] !== this.#containers.context.instanceId;
         const orphan = role === 'computer' && computerId !== undefined && !known.has(computerId);
         if (transient || orphan) {
           log(`Removing leftover ${role} container ${container.Names?.[0] ?? container.Id}`);
