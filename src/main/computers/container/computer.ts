@@ -281,15 +281,7 @@ export class ContainerComputer implements Computer {
       );
       for (const auth of config.authVolumes)
         await client.createVolume(auth.volume, names.labels('auth'));
-      for (const folder of config.sharedFolders) {
-        const stat = await fs.stat(folder.hostPath).catch(() => null);
-        if (!stat?.isDirectory()) {
-          throw new KozmoError(
-            'COMPUTER_UNAVAILABLE',
-            `The shared folder “${folder.name}” no longer exists on this machine. Stop sharing it or put it back.`,
-          );
-        }
-      }
+      await checkSharedFolders(config.sharedFolders);
       progress({ step: 'container', label: 'Creating the computer', fraction: null });
       const saved = names.savedImage(this.id);
       if (await client.imageExists(saved)) spec['Image'] = saved;
@@ -330,6 +322,8 @@ export class ContainerComputer implements Computer {
         );
       }
       if (!inspect.State.Running) {
+        // The engine mounts shared folders again at every start, following links.
+        await checkSharedFolders(this.#config().sharedFolders);
         this.#setState('starting');
         this.#progress({ step: 'starting', label: 'Starting the computer', fraction: null });
         await connection.client.startContainer(id);
@@ -657,6 +651,31 @@ export class ContainerComputer implements Computer {
       });
     }
     return normalizeContainerPath(normalized);
+  }
+}
+
+/**
+ * Proves each shared folder is still the folder the person picked. The engine follows links when
+ * it mounts a folder, so a bot that can write next to a shared folder (through another share, or
+ * another bot's) could otherwise replace it with a link to any folder of this machine.
+ */
+export async function checkSharedFolders(folders: readonly SharedFolder[]): Promise<void> {
+  for (const folder of folders) {
+    const real = await fs.realpath(folder.hostPath).catch(() => null);
+    const stat = real === null ? null : await fs.stat(real).catch(() => null);
+    if (!stat?.isDirectory()) {
+      throw new KozmoError(
+        'COMPUTER_UNAVAILABLE',
+        `The shared folder “${folder.name}” no longer exists on this machine. Stop sharing it or put it back.`,
+      );
+    }
+    if (real !== folder.hostPath) {
+      throw new KozmoError(
+        'COMPUTER_UNAVAILABLE',
+        `The shared folder “${folder.name}” was replaced by a link on this machine. Stop sharing it, then share the folder again.`,
+        { detail: `${folder.hostPath} now resolves to ${real}` },
+      );
+    }
   }
 }
 

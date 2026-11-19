@@ -852,12 +852,14 @@ export class Core {
         if (record.sharedFolders.some((f) => f.name === name)) throw new KozmoError('FILE_EXISTS');
         const picked = await platform.pickFolder('Share a folder');
         if (picked === null) return null;
-        const stat = await fs.stat(picked).catch(() => null);
-        if (!stat?.isDirectory())
+        // The real path: every start checks the folder still resolves to exactly this.
+        const hostPath = await fs.realpath(picked).catch(() => null);
+        const stat = hostPath === null ? null : await fs.stat(hostPath).catch(() => null);
+        if (hostPath === null || !stat?.isDirectory())
           throw new KozmoError('FILE_NOT_FOUND', 'That folder cannot be shared.');
         const next = {
           ...record,
-          sharedFolders: [...record.sharedFolders, { name, hostPath: picked, readOnly }],
+          sharedFolders: [...record.sharedFolders, { name, hostPath, readOnly }],
         };
         this.#s.computers.update(next);
         return toPublicComputer(next);
