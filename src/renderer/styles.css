@@ -363,11 +363,7 @@
     outline: none;
   }
 
-  /* Scrollbars: thin, quiet, visible on hover. */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--fg) 16%, transparent) transparent;
-  }
+  /* Scrollbars: thin and quiet. (Setting scrollbar-width would make Chromium ignore these.) */
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -382,6 +378,12 @@
     background-color: color-mix(in oklab, var(--fg) 28%, transparent);
   }
   ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+  ::-webkit-scrollbar-track {
     background: transparent;
   }
 

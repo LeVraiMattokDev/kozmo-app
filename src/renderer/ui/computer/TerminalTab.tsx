@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UserError } from '../../../shared/errors';
 import type { TerminalSession } from '../../../shared/model';
 import { asUserError } from '../../lib/errors';
+import { isAppKeyInTerminal } from '../../lib/shortcuts';
 import { useApi } from '../../store/store';
 import { useActions } from '../actions';
 import { Button } from '../primitives/Button';
@@ -52,6 +53,8 @@ export default function TerminalTab({
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // App shortcuts pass through the terminal (see isAppKeyInTerminal).
+    term.attachCustomKeyEventHandler((event) => !isAppKeyInTerminal(event));
     term.loadAddon(new WebLinksAddon((_event, uri) => actions.openExternal(uri)));
     const stopStyles = mirrorTerminalStyles(host);
     term.open(host);

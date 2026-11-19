@@ -1,4 +1,4 @@
-import { shortcuts, type Shortcut } from '../../lib/shortcuts';
+import { isMac, shortcuts, type Shortcut } from '../../lib/shortcuts';
 import { useUi } from '../../store/ui';
 import { Kbd } from '../primitives/Button';
 import { Modal } from '../primitives/Overlay';
@@ -22,7 +22,9 @@ const extra: Record<Shortcut['group'], { keys: string; label: string }[]> = {
     { keys: 'A', label: 'Always allow, when asked' },
     { keys: 'N', label: 'Deny, when asked' },
   ],
-  Computer: [],
+  Computer: isMac
+    ? []
+    : [{ keys: 'Ctrl+Shift+J', label: 'From the terminal: computer, search (K), team (B)' }],
 };
 
 /** Every shortcut, from the same list the app uses. */

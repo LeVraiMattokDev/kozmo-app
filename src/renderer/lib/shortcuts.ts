@@ -176,3 +176,22 @@ export function isEditable(target: EventTarget | null): boolean {
   }
   return target.closest('.xterm') !== null;
 }
+
+/**
+ * In a terminal, plain Ctrl combinations belong to the shell (Ctrl+K, Ctrl+J and so on). The
+ * app's own shortcuts are reached there with Cmd on macOS, and with Ctrl+Shift elsewhere
+ * (except Ctrl+Shift+C and Ctrl+Shift+V, the usual terminal copy and paste).
+ */
+export function isAppKeyInTerminal(event: KeyboardEvent): boolean {
+  if (isMac) return event.metaKey;
+  return event.ctrlKey && event.shiftKey && !['KeyC', 'KeyV'].includes(event.code);
+}
+
+/** Shortcuts reached as Ctrl+Shift+<key> from a terminal, outside macOS. */
+export const terminalAliases: Readonly<Record<string, ShortcutId>> = {
+  KeyK: 'palette',
+  KeyJ: 'toggleComputer',
+  KeyB: 'toggleRail',
+  Comma: 'settings',
+  KeyL: 'focusComposer',
+};

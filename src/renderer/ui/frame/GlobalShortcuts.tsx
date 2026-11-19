@@ -1,6 +1,12 @@
 import { useEffect } from 'react';
 import { flushSync } from 'react-dom';
-import { matchesCombo, shortcuts, type ShortcutId } from '../../lib/shortcuts';
+import {
+  isMac,
+  matchesCombo,
+  shortcuts,
+  terminalAliases,
+  type ShortcutId,
+} from '../../lib/shortcuts';
 import { useKozmoStore } from '../../store/store';
 import { useUi } from '../../store/ui';
 import { useActions, type Actions } from '../actions';
@@ -84,10 +90,21 @@ export function GlobalShortcuts() {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.repeat) return;
       // Mod+1…9: bots by position.
-      const mod = /Mac/.test(navigator.userAgent) ? event.metaKey : event.ctrlKey;
+      const mod = isMac ? event.metaKey : event.ctrlKey;
       if (mod && !event.shiftKey && !event.altKey && /^Digit[1-9]$/.test(event.code)) {
         event.preventDefault();
         flushSync(() => actions.selectBotAt(Number(event.code.slice(5)) - 1));
+        return;
+      }
+      // From a terminal, Ctrl+Shift+<key> reaches the app (plain Ctrl belongs to the shell).
+      const inTerminal = event.target instanceof Element && event.target.closest('.xterm') !== null;
+      const alias =
+        inTerminal && !isMac && event.ctrlKey && event.shiftKey
+          ? terminalAliases[event.code]
+          : undefined;
+      if (alias) {
+        event.preventDefault();
+        flushSync(() => run(alias, actions));
         return;
       }
       for (const shortcut of shortcuts) {
