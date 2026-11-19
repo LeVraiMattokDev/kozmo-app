@@ -6,7 +6,7 @@ import { languageForFence, languageForPath } from '../../../src/renderer/lib/hig
 import { parseMarkdown } from '../../../src/renderer/lib/markdown/parse';
 import { comboKeys } from '../../../src/renderer/lib/shortcuts';
 import { stripAnsi } from '../../../src/renderer/lib/ansi';
-import { deriveRows } from '../../../src/renderer/ui/conversation/rows';
+import { deriveRows, reuseRows } from '../../../src/renderer/ui/conversation/rows';
 import { fuzzyScore } from '../../../src/renderer/ui/palette/CommandPalette';
 import { splitCommandLine } from '../../../src/renderer/ui/bots/BotEditor';
 import { errorCodes } from '../../../src/shared/errors';
@@ -80,6 +80,14 @@ describe('rows', () => {
     expect(tools?.kind === 'tools' ? tools.author : null).toBe(true);
     const reply = rows[3];
     expect(reply?.kind === 'item' ? reply.author : null).toBe(false);
+  });
+
+  it('keeps unchanged rows as the same objects when the list grows', () => {
+    const before = deriveRows(['u', 'a'], items, false);
+    const after = reuseRows(before, deriveRows(['u', 'a', 'b', 'm'], items, false));
+    expect(after[0]).toBe(before[0]);
+    // The tool group gained a call, so it is a new row.
+    expect(after[1]).not.toBe(before[1]);
   });
 });
 

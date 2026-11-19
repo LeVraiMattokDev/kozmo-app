@@ -94,3 +94,31 @@ export function estimateRow(row: TranscriptRow, items: Readonly<Record<string, I
     }
   }
 }
+
+function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
+  if (a.kind !== b.kind || a.key !== b.key) return false;
+  if (a.kind === 'item' && b.kind === 'item') return a.author === b.author && a.itemId === b.itemId;
+  if (a.kind === 'tools' && b.kind === 'tools')
+    return (
+      a.author === b.author &&
+      a.itemIds.length === b.itemIds.length &&
+      a.itemIds.every((id, i) => id === b.itemIds[i])
+    );
+  return true;
+}
+
+/**
+ * Keeps the previous row objects where nothing changed, so rows already on screen do not
+ * render again when earlier messages load or a new one arrives.
+ */
+export function reuseRows(
+  previous: readonly TranscriptRow[],
+  next: TranscriptRow[],
+): TranscriptRow[] {
+  if (previous.length === 0) return next;
+  const byKey = new Map(previous.map((row) => [row.key, row]));
+  return next.map((row) => {
+    const old = byKey.get(row.key);
+    return old && sameRow(old, row) ? old : row;
+  });
+}

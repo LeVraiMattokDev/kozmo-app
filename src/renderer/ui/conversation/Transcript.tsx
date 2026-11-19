@@ -1,5 +1,5 @@
 import { ArrowDown, History } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isTurnFinished } from '../../../shared/model';
 import { formatCost, formatCount, possessive } from '../../lib/format';
 import { useChatVirtualizer } from '../../lib/virtual/chatVirtualizer';
@@ -9,7 +9,7 @@ import { Avatar } from '../bots/Avatar';
 import { Button, Spinner } from '../primitives/Button';
 import { ErrorState, Skeleton } from '../primitives/States';
 import { AuthorLine, ItemView } from './Items';
-import { deriveRows, estimateRow, type TranscriptRow } from './rows';
+import { deriveRows, estimateRow, reuseRows, type TranscriptRow } from './rows';
 import { ToolGroup } from './ToolCalls';
 
 /**
@@ -31,10 +31,18 @@ export function Transcript({
   const loading = useKozmo((s) => s.transcripts[conversationId]?.loading ?? true);
   const error = useKozmo((s) => s.transcripts[conversationId]?.error ?? null);
 
+  const [previousRows, setPreviousRows] = useState<readonly TranscriptRow[]>([]);
   const rows = useMemo(
-    () => deriveRows(itemIds, store.getState().transcripts[conversationId]?.items ?? {}, hasMore),
+    () =>
+      reuseRows(
+        previousRows,
+        deriveRows(itemIds, store.getState().transcripts[conversationId]?.items ?? {}, hasMore),
+      ),
+    // Only the inputs that change the rows; `previousRows` is what they are compared with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [itemIds, hasMore, store, conversationId],
   );
+  if (rows !== previousRows) setPreviousRows(rows);
   const estimate = useCallback(
     (row: TranscriptRow) =>
       estimateRow(row, store.getState().transcripts[conversationId]?.items ?? {}),
