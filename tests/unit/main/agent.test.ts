@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Item, ToolCallItem, Turn } from '../../../src/shared/model';
 import { Database } from '../../../src/main/storage/database';
 import { Store } from '../../../src/main/storage/store';
-import { createFakeBot, createTestCore, removeDir, type TestCore } from './harness';
+import { createFakeBot, createTestCore, fakeAgentPath, removeDir, type TestCore } from './harness';
 
 const cores: TestCore[] = [];
 function setup(options: Parameters<typeof createTestCore>[0] = {}): TestCore {
@@ -516,6 +517,44 @@ describe('ACP client against the fake agent', () => {
     expect(text.length).toBeLessThanOrEqual(1_000_100);
     expect(text.endsWith('…')).toBe(true);
   }, 60_000);
+
+  it.skipIf(process.platform === 'win32')(
+    'never overwrites the person’s own AGENTS.md in a folder they picked for a local bot',
+    async () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'kozmo-project-'));
+      const bin = mkdtempSync(path.join(tmpdir(), 'kozmo-bin-'));
+      writeFileSync(path.join(folder, 'AGENTS.md'), 'The person’s own notes.\n');
+      // An `opencode` that is the fake agent.
+      const shim = path.join(bin, 'opencode');
+      writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${fakeAgentPath}"\n`);
+      chmodSync(shim, 0o755);
+      const savedPath = process.env['PATH'];
+      process.env['PATH'] = `${bin}${path.delimiter}${savedPath ?? ''}`;
+      try {
+        const t = setup({
+          platform: { pickFolder: () => Promise.resolve(folder) },
+          core: { findProgram: (name) => (name === 'opencode' ? shim : null) },
+        });
+        const picked = await t.call('system.pickFolder', { title: null });
+        const { conversationId } = await createFakeBot(t, {
+          providerId: 'opencode',
+          computer: { kind: 'local', folderToken: must(picked).folderToken },
+        });
+        const { turn, items } = await send(t, conversationId, 'system');
+        expect(turn.state).toBe('completed');
+        expect(readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(
+          'The person’s own notes.\n',
+        );
+        // The brief still reaches the agent, with the message.
+        expect(botText(items)).toContain('You said:');
+        expect(botText(items)).toContain('You are Ada');
+      } finally {
+        process.env['PATH'] = savedPath;
+        removeDir(folder);
+        removeDir(bin);
+      }
+    },
+  );
 
   it('cancels running turns and stops agents on shutdown', async () => {
     const t = setup();

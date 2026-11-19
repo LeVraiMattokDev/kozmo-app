@@ -530,8 +530,9 @@ export class AgentManager {
       ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: instructions }] } }
       : {};
     const home = computer.homePath.replace(/\/$/, '');
+    let wroteFile = false;
     if (delivery.kind === 'file') {
-      await computer.files.write(`${home}/${delivery.fileName}`, instructions);
+      wroteFile = await writeBriefFile(computer, `${home}/${delivery.fileName}`, instructions);
     } else if (delivery.kind === 'home-file' && computer.kind === 'container') {
       await computer.files.write(`${home}/${delivery.path.replace(/^\/+/, '')}`, instructions);
     }
@@ -539,7 +540,7 @@ export class AgentManager {
     const prefixParts: string[] = [];
     const delivered =
       useSystemPrompt ||
-      delivery.kind === 'file' ||
+      wroteFile ||
       (delivery.kind === 'home-file' && computer.kind === 'container');
     if (!delivered) prefixParts.push(instructions);
 
@@ -1142,6 +1143,27 @@ export function explainAgentFailure(
     ).toUserError();
   }
   return new KozmoError(fallback).toUserError();
+}
+
+/** The first line of a brief file Kozmo writes into a bot's folder. */
+export const BRIEF_FILE_MARK =
+  '<!-- Written by Kozmo: this bot’s brief. Kozmo replaces this file; change the brief in Kozmo. -->';
+
+/**
+ * Writes the brief where the agent reads it (`AGENTS.md`, `GEMINI.md` in a local bot's folder),
+ * unless a file there is not one Kozmo wrote: a folder the person picked may hold their own,
+ * which is never replaced (the brief then goes with the first message). Returns whether the
+ * brief was written.
+ */
+async function writeBriefFile(computer: Computer, file: string, brief: string): Promise<boolean> {
+  try {
+    const existing = await computer.files.read(file, { maxBytes: BRIEF_FILE_MARK.length * 4 });
+    if (!Buffer.from(existing.data).toString('utf8').startsWith(BRIEF_FILE_MARK)) return false;
+  } catch (error) {
+    if (!(error instanceof KozmoError) || error.code !== 'FILE_NOT_FOUND') throw error;
+  }
+  await computer.files.write(file, `${BRIEF_FILE_MARK}\n\n${brief}\n`);
+  return true;
 }
 
 /** Creates `~/MEMORY.md` when it does not exist, so the bot's first read finds it. */
