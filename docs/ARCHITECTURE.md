@@ -43,7 +43,7 @@ renderer (sandboxed, no Node)  ──typed IPC──►  main process (the core)
 ```
 
 - The renderer is untrusted. `contextIsolation` on, `sandbox` on, `nodeIntegration` off, a strict Content-Security-Policy, no remote content. It can only call the API in `src/shared/api.ts` through the preload bridge.
-- The main process validates every IPC payload against the schema in `src/shared` before acting. It never trusts ids, paths or sizes from the renderer.
+- The main process validates every IPC payload against the schema in `src/shared` before acting. It never trusts ids, paths or sizes from the renderer. Host paths never come from the renderer at all: folders are picked with a system dialog shown by the core, which hands the renderer an opaque folder token; uploads, downloads and shared folders open their dialogs in the core too.
 - Agent output is untrusted. Text, file names, tool titles, links and terminal bytes from a bot are rendered as data. Links open in the system browser after a scheme check (`https`, `http`, `mailto` only).
 - Secrets (tokens, API keys) are encrypted with Electron `safeStorage` and never sent to the renderer. The renderer only learns "connected" or "not connected".
 - Nothing leaves the machine except what the agent programs and the container engine do themselves. No telemetry.
@@ -52,13 +52,13 @@ renderer (sandboxed, no Node)  ──typed IPC──►  main process (the core)
 
 All types live in `src/shared/model.ts`, with a schema for each.
 
-- **Bot**: `id`, `name`, `avatar` (body, face, palette, accessory), `role` (short label), `instructions` (the bot's standing brief), `providerId`, `model`, `autonomy` (`ask` | `auto-edit` | `full`), `computerId`, `createdAt`, `archivedAt`.
+- **Bot**: `id`, `name`, `avatar` (body, face, palette, accessory), `role` (short label), `instructions` (the bot's standing brief), `providerId`, `model`, `autonomy` (`ask` | `auto-edit` | `full`), `computerId`, `agentCommand` (only for the custom agent: the command that starts it), `createdAt`, `updatedAt`, `archivedAt`.
 - **Computer**: `id`, `kind` (`container` | `local`), `state` (`missing` | `creating` | `stopped` | `starting` | `running` | `error`), `image`, `sharedFolders` (host path, name, read-only flag), `error`. One computer belongs to exactly one bot.
 - **Connection**: `providerId`, `state` (`connected` | `disconnected` | `checking` | `error`), `method` (`subscription` | `api-key` | `local-login`), `detail` (account label when the provider reports one). Never the secret.
 - **Provider**: static manifest: `id`, `name`, how to install its agent in a computer, how to start it in ACP mode, how to sign in, how to check sign-in, which credentials it needs and how they reach the agent (environment variables or files in an auth volume). Providers are data in `src/main/providers/`, so adding one does not touch the rest of the code.
-- **Conversation**: `id`, `botId`, `title`, `agentSessionId`, `createdAt`, `updatedAt`, `archivedAt`.
+- **Conversation**: `id`, `botId`, `title`, `titleIsCustom` (set once the person or the agent named it, so Kozmo stops naming it from the first message), `agentSessionId`, `createdAt`, `updatedAt`, `archivedAt`.
 - **Item**: one entry of a transcript, append-only with in-place updates while streaming: `user-message`, `bot-message` (Markdown text), `thought`, `tool-call` (kind, title, status, input summary, output, diff, terminal output), `plan`, `approval-request`, `notice` (errors and system notes). Every item has a stable `id`, a `seq` number per conversation and a `turnId`.
-- **Turn**: `id`, `state` (`queued` | `running` | `waiting-approval` | `completed` | `cancelled` | `failed`), stop reason, usage when the agent reports it.
+- **Turn**: `id`, `conversationId`, `state` (`queued` while the agent starts | `running` | `waiting-approval` | `completed` | `cancelled` | `failed`), stop reason, usage when the agent reports it, the user-safe error of a failed turn, start and end times.
 - **Approval**: a pending question from the agent (`allow once`, `always allow`, `deny`), tied to a tool call.
 
 ## Computers
@@ -77,6 +77,10 @@ Each bot has its own computer. That is the product's central promise, so the def
 
 Both kinds implement one interface, `Computer` in `src/main/computers/`: `ensure()`, `start()`, `stop()`, `exec()`, `spawn()` (a long-lived process with piped stdio, used for agents), `openTerminal()`, `files.*`, `stats()`, `destroy()`. Everything above it is unaware of the kind.
 
+Paths: the API and `Computer.files` use **computer paths**, absolute POSIX paths inside the computer (`/root/notes.md` in a container; in a local computer `/` is the bot's folder). A program running in the computer sees **agent paths**; `Computer.toAgentPath()` and `fromAgentPath()` convert at the boundary with agents, and every file operation proves, through symlinks, that it stays inside the computer.
+
+A local computer has no PTY module either, so its terminal is the user's shell with piped stdio (no TTY); `TerminalSession.tty` tells the interface which kind it got.
+
 ## Agents
 
 One ACP client implementation (`src/main/agents/`) talks to every agent. An agent process is started inside the bot's computer with `Computer.spawn()`, speaking ACP over stdio.
@@ -86,7 +90,7 @@ One ACP client implementation (`src/main/agents/`) talks to every agent. An agen
 - Streaming: ACP `session/update` notifications are normalised into Items and forwarded to the renderer in batches (at most one IPC message per animation frame per conversation). The transcript is persisted as it streams, so a crash loses at most the current batch.
 - Permissions: ACP permission requests become Approvals. `autonomy` decides the default: `ask` asks for edits and commands, `auto-edit` asks for commands only, `full` asks for nothing. In a container computer the default is `full` (the computer is the sandbox); in a local computer it is `ask`.
 - The client side of ACP (file read/write and terminal requests from the agent) is served **inside the bot's computer** through the `Computer` interface. An agent can never read or write a host path through Kozmo.
-- Cancel: `session/cancel`, then a bounded wait, then the process is killed. A turn always reaches a terminal state; nothing spins forever.
+- Cancel: `session/cancel`, then a bounded wait (5 s), then the process is killed. A turn always reaches a terminal state; nothing spins forever. Besides cancel, a running turn fails when the agent process exits (`AGENT_CRASHED`), when the agent sends nothing for 15 minutes while no approval is pending (`AGENT_TIMEOUT`), when the prompt request fails (`AGENT_ERROR`, or `NOT_SIGNED_IN` for ACP's auth error), and it is cancelled when the app quits. Turns left open by a crash of the app are closed with a notice at the next start.
 - Supported providers at launch: Claude Code, Codex, OpenCode, Pi, Gemini CLI, plus "Custom agent" (any command that speaks ACP). Each is a manifest; which ACP entry point or adapter package it uses is recorded there together with the version it was verified against.
 
 ## Connections
@@ -94,7 +98,7 @@ One ACP client implementation (`src/main/agents/`) talks to every agent. An agen
 A connection is how a provider's sign-in reaches a bot's computer.
 
 - **Subscription sign-in** runs the provider's own sign-in command in a short-lived container with a terminal shown in the app. The resulting credential (a long-lived token where the provider offers one, otherwise its auth files in a dedicated auth volume) is stored by Kozmo and attached to every computer whose bot uses that provider.
-- **API key**: pasted once, stored in the OS keychain, injected as an environment variable.
+- **API key**: pasted once, encrypted with the OS keychain (`safeStorage`; on Linux the `basic_text` fallback does not count as a keychain), injected as an environment variable.
 - **Local sign-in** (local computers only): Kozmo uses whatever the provider's program on this machine is already signed in to, and only checks that it is.
 - Kozmo never copies credential files out of the user's own home directory, and never shares one provider's credential with another provider's agent.
 
@@ -104,7 +108,11 @@ SQLite in the app data directory, write-ahead logging, migrations numbered and a
 
 ## The API between interface and core
 
-`src/shared/api.ts` defines every call (`bots.list`, `bots.create`, `conversations.send`, `computers.openTerminal`, …) and every event (`item.upsert`, `turn.changed`, `computer.changed`, `connection.changed`, …) with schemas. The preload script exposes exactly that API as `window.kozmo`. The renderer has no other way to reach the system.
+`src/shared/api.ts` defines every call (`bots.list`, `bots.create`, `conversations.send`, `computers.openTerminal`, …) and every event (`item.upsert`, `turn.changed`, `computer.changed`, `connection.changed`, …) with schemas, and documents when each event fires and what ordering it guarantees. `src/shared/ipc.ts` derives both sides from it: the core must implement every call (a missing one is a compile error), and inputs are validated before any handler runs.
+
+The preload script exposes that API as `window.kozmo` in its transport form, `invoke(name, input)` and `subscribe(listener)`; the renderer turns it into the typed `KozmoApi` with `createApiClient`. Errors travel inside a result envelope rather than as thrown IPC errors, because Electron reduces thrown errors to a string and their code would be lost. The renderer has no other way to reach the system.
+
+Streaming transcripts arrive as `item.upsert` events carrying `upsert` changes (a whole item) and `append` changes (text added to a message the renderer already has), at most one event per animation frame per conversation, in `seq` order, saved to disk before they are sent. A turn's `turn.changed` always follows its pending item changes.
 
 A second implementation of the same API, `src/renderer/dev/mockApi.ts`, runs entirely in the browser with scripted bots. The interface is built and tested against it, and it powers `npm run dev:ui` for design work without Electron.
 
@@ -129,6 +137,8 @@ Performance budgets, measured by tests on the packaged app with a 2,000-item con
 
 To stay inside them: the transcript is virtualised; a streaming message re-renders only itself; Markdown is parsed incrementally and off the critical path; code highlighting runs in a worker; stores are subscribed with selectors; no layout is read during streaming.
 
+The harness is `tests/perf/`. It reports for now (`KOZMO_PERF_ENFORCE=1` makes it fail). Until the transcript is virtualised, a conversation opens with its most recent 200 items and loads earlier ones on request, and off-screen items use `content-visibility: auto`.
+
 ## Tests and delivery
 
 - Unit tests (Vitest) for every module in `src/main` and `src/shared`, and for interface logic.
@@ -151,3 +161,16 @@ docs/            this file and user-facing docs
 ## Not in the first version
 
 Scheduled tasks, bot-to-bot delegation, a live browser view, computers on a remote server over SSH, a phone companion and auto-update. The `Computer` and provider interfaces are shaped so that these can be added without rewriting what exists.
+
+## Status of this build
+
+Built and tested: storage and migrations, local computers, the ACP client, the custom agent and the fake agent, event delivery, the Electron shell and its security policy, the API contract with its in-browser mock, and a plain interface that proves the slice end to end.
+
+Not built yet, and rejecting with `NOT_AVAILABLE_YET` where reachable: container computers and engine discovery (`ContainerComputer`, `detectEngine`), subscription sign-in sessions, the real providers (Claude Code, Codex, OpenCode, Pi, Gemini CLI), the `computer/` bootstrap scripts, and the real interface design. Bots with a container computer cannot be created until container computers exist.
+
+## Toolchain notes
+
+- SQLite is Node's built-in `node:sqlite`, available without a flag in the Node of the pinned Electron (Electron 45, Node 24).
+- TypeScript is pinned to 6.0: typescript-eslint, which the lint rules need, supports TypeScript below 6.1.
+- Electron no longer downloads its binary at install time; `npm install` runs `scripts/install-electron.mjs` so the tree is complete before tests and builds.
+- The fake agent provider exists only in development builds, or in any build when `KOZMO_ENABLE_FAKE_AGENT=1` (end-to-end tests of packaged builds).
