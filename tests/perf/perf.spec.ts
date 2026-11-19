@@ -119,6 +119,7 @@ function seed(dataDir: string): void {
         createdAt: now + index,
         updatedAt: now,
         archivedAt: null,
+        position: index,
       });
     });
     for (const [id, botId, title, updatedAt] of [

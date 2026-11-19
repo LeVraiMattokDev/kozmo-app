@@ -800,6 +800,7 @@ export class MockBackend {
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
+      position: Math.max(-1, ...[...this.bots.values()].map((b) => b.position)) + 1,
     };
     this.computers.set(computerId, computer);
     this.bots.set(botId, bot);
@@ -2068,8 +2069,24 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       return null;
     },
     'bots.list': ({ includeArchived }) =>
-      [...m.bots.values()].filter((b) => includeArchived || b.archivedAt === null),
+      [...m.bots.values()]
+        .filter((b) => includeArchived || b.archivedAt === null)
+        .sort((a, b) => a.position - b.position),
     'bots.get': ({ botId }) => m.bot(botId),
+    'bots.reorder': ({ botIds }) => {
+      if (new Set(botIds).size !== botIds.length)
+        throw new KozmoError('VALIDATION', 'A bot appears twice in the order.');
+      const all = [...m.bots.values()].sort((a, b) => a.position - b.position);
+      for (const id of botIds) m.bot(id);
+      const order = [...botIds, ...all.filter((b) => !botIds.includes(b.id)).map((b) => b.id)];
+      for (const bot of all) {
+        const position = order.indexOf(bot.id);
+        if (bot.position !== position) updateBot({ ...bot, position });
+      }
+      return [...m.bots.values()]
+        .filter((b) => b.archivedAt === null)
+        .sort((a, b) => a.position - b.position);
+    },
     'bots.create': (input) => {
       const provider = mockProviders.find((p) => p.id === input.providerId);
       if (!provider) throw new KozmoError('NOT_FOUND');

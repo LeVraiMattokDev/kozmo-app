@@ -572,6 +572,22 @@ export class Core {
       // Bots
       'bots.list': ({ includeArchived }) => this.#s.store.listBots(includeArchived),
       'bots.get': ({ botId }) => this.#bot(botId),
+      'bots.reorder': ({ botIds }) => {
+        const { store } = this.#s;
+        if (new Set(botIds).size !== botIds.length)
+          throw new KozmoError('VALIDATION', 'A bot appears twice in the order.');
+        const all = store.listBots(true);
+        const known = new Set(all.map((b) => b.id));
+        if (botIds.some((id) => !known.has(id))) throw new KozmoError('NOT_FOUND');
+        const listed = new Set(botIds);
+        const order = [...botIds, ...all.filter((b) => !listed.has(b.id)).map((b) => b.id)];
+        const changed = all.filter((b) => b.position !== order.indexOf(b.id));
+        store.transaction(() =>
+          store.setBotPositions(new Map(changed.map((b) => [b.id, order.indexOf(b.id)]))),
+        );
+        for (const bot of changed) this.#emitBot({ ...bot, position: order.indexOf(bot.id) });
+        return store.listBots(false);
+      },
       'bots.create': (input) => {
         const { store, computers } = this.#s;
         const manifest = this.#providers.get(input.providerId);
@@ -603,6 +619,7 @@ export class Core {
           createdAt: now,
           updatedAt: now,
           archivedAt: null,
+          position: store.nextBotPosition(),
         };
         const computer = store.transaction(() => {
           const record = computers.create({

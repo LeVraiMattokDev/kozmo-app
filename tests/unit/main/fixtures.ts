@@ -36,6 +36,7 @@ export function makeBot(overrides: Partial<Bot> = {}): Bot {
     createdAt: 1,
     updatedAt: 1,
     archivedAt: null,
+    position: 0,
     ...overrides,
   };
 }

@@ -54,6 +54,44 @@ describe('Database', () => {
     db.close();
   });
 
+  it('gives bots of an older database positions in the order they were created', () => {
+    const old = Database.open(
+      file,
+      migrations.filter((m) => m.version < 3),
+    );
+    for (const [id, createdAt] of [
+      ['late', 30],
+      ['early', 10],
+      ['middle', 20],
+    ] as const) {
+      old.run(
+        `INSERT INTO computers (id, bot_id, kind, state, home_path, created_at)
+          VALUES (?, ?, 'local', 'missing', '/', 1)`,
+        `c-${id}`,
+        id,
+      );
+      old.run(
+        `INSERT INTO bots (id, name, avatar, role, instructions, provider_id, autonomy, computer_id,
+          created_at, updated_at) VALUES (?, ?, ?, '', '', 'fake', 'ask', ?, ?, ?)`,
+        id,
+        id,
+        JSON.stringify({ body: 'round', face: 'smile', palette: 'ocean', accessory: 'none' }),
+        `c-${id}`,
+        createdAt,
+        createdAt,
+      );
+    }
+    old.close();
+    const db = Database.open(file);
+    const bots = new Store(db).listBots(true);
+    expect(bots.map((b) => [b.id, b.position])).toEqual([
+      ['early', 0],
+      ['middle', 1],
+      ['late', 2],
+    ]);
+    db.close();
+  });
+
   it('rolls back a failing migration and keeps the previous version intact', () => {
     const db = Database.open(file);
     const store = new Store(db);

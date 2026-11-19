@@ -117,4 +117,19 @@ export const migrations: readonly Migration[] = [
       db.exec('ALTER TABLE connections ADD COLUMN verified_at INTEGER');
     },
   },
+  {
+    version: 3,
+    name: 'bot order',
+    up(db) {
+      // The person's order of bots; existing bots keep the order they were created in.
+      db.exec(`
+        ALTER TABLE bots ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+        UPDATE bots SET position = (
+          SELECT COUNT(*) FROM bots AS earlier
+          WHERE earlier.created_at < bots.created_at
+            OR (earlier.created_at = bots.created_at AND earlier.id < bots.id)
+        );
+      `);
+    },
+  },
 ];

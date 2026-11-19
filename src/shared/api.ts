@@ -262,12 +262,22 @@ export const apiCalls = {
 
   // --- Bots ------------------------------------------------------------------------------------
 
-  /** Bots, oldest first. Archived bots only when asked. */
+  /** Bots in the person's order (`position`, then oldest first). Archived bots only when asked. */
   'bots.list': call(z.object({ includeArchived: z.boolean() }).strict(), z.array(BotSchema)),
+  /**
+   * Stores the person's order of the team: `botIds` in the order to show them (usually every
+   * active bot). Bots left out keep their order, after these. Rejects with `NOT_FOUND` for an
+   * unknown bot and `VALIDATION` for a repeated one. Emits `bot.changed` for every bot whose
+   * `position` changed; returns the active bots in the new order.
+   */
+  'bots.reorder': call(
+    z.object({ botIds: z.array(IdSchema).min(1).max(1000) }).strict(),
+    z.array(BotSchema),
+  ),
   'bots.get': call(BotRef, BotSchema),
   /**
-   * Creates a bot and its computer (the computer starts in `missing` and is prepared on first
-   * use). Emits `bot.changed` and `computer.changed`.
+   * Creates a bot, placed after every other bot, and its computer (the computer starts in
+   * `missing` and is prepared on first use). Emits `bot.changed` and `computer.changed`.
    */
   'bots.create': call(BotCreateInputSchema, BotSchema),
   /** Emits `bot.changed`. Changing the provider ends live agent sessions of the bot. */

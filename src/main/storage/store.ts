@@ -224,13 +224,15 @@ export class Store {
       createdAt: int(row, 'created_at'),
       updatedAt: int(row, 'updated_at'),
       archivedAt: intOrNull(row, 'archived_at'),
+      position: int(row, 'position'),
     };
   }
 
   insertBot(bot: Bot): void {
     this.db.run(
       `INSERT INTO bots (id, name, avatar, role, instructions, provider_id, model, autonomy, computer_id,
-        agent_command, created_at, updated_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        agent_command, created_at, updated_at, archived_at, position)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       bot.id,
       bot.name,
       toJson(bot.avatar),
@@ -244,7 +246,20 @@ export class Store {
       bot.createdAt,
       bot.updatedAt,
       bot.archivedAt,
+      bot.position,
     );
+  }
+
+  /** The position after every bot's, for a new bot. */
+  nextBotPosition(): number {
+    const row = this.db.get('SELECT COALESCE(MAX(position) + 1, 0) AS next FROM bots');
+    return row ? int(row, 'next') : 0;
+  }
+
+  /** Stores positions; `positions` maps bot ids to their new position. */
+  setBotPositions(positions: ReadonlyMap<string, number>): void {
+    for (const [id, position] of positions)
+      this.db.run('UPDATE bots SET position = ? WHERE id = ?', position, id);
   }
 
   updateBot(bot: Bot): void {
@@ -272,8 +287,8 @@ export class Store {
 
   listBots(includeArchived: boolean): Bot[] {
     const sql = includeArchived
-      ? 'SELECT * FROM bots ORDER BY created_at'
-      : 'SELECT * FROM bots WHERE archived_at IS NULL ORDER BY created_at';
+      ? 'SELECT * FROM bots ORDER BY position, created_at'
+      : 'SELECT * FROM bots WHERE archived_at IS NULL ORDER BY position, created_at';
     return this.db.all(sql).map((r) => this.#bot(r));
   }
 

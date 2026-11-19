@@ -107,6 +107,8 @@ export const BotSchema = z.object({
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
   archivedAt: TimestampSchema.nullable(),
+  /** Where the bot sits in the person's order of the team (`bots.reorder`); lower comes first. */
+  position: z.number().int().nonnegative(),
 });
 export type Bot = z.infer<typeof BotSchema>;
 
