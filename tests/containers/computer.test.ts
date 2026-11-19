@@ -246,6 +246,22 @@ describe(`container computers (${isPodman() ? 'Podman' : 'Docker'})`, () => {
     expect(stats.diskBytes).toBeGreaterThan(0);
   });
 
+  it('stays stopped when stats are read while it stops', async () => {
+    // The interface polls stats every few seconds; one in flight, measuring the disk for the
+    // first time, must not start the computer again.
+    const id = otherComputerId;
+    const reading = t.call('computers.stats', { computerId: id }).catch(() => null);
+    await t.call('computers.stop', { computerId: id });
+    await reading;
+    await new Promise((r) => setTimeout(r, 1500));
+    expect((await t.call('computers.get', { computerId: id })).state).toBe('stopped');
+    const client = await testClient();
+    const inspect = await client.inspectContainer(`kozmo-test-computer-${id}`);
+    client.close();
+    expect(inspect?.State.Running).toBe(false);
+    await t.call('computers.start', { computerId: id });
+  });
+
   it('shares folders read-write and read-only, with files handed back to this user', async () => {
     await shareFolder(t, computerId, 'proj', shared, false);
     await shareFolder(t, computerId, 'docs', readOnly, true);

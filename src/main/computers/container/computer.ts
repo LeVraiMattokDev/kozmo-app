@@ -580,9 +580,15 @@ export class ContainerComputer implements Computer {
   async #diskUsage(): Promise<number | null> {
     if (this.#disk && Date.now() - this.#disk.at < DISK_CACHE_MS) return this.#disk.bytes;
     this.#disk = { at: Date.now(), bytes: this.#disk?.bytes ?? null };
+    // Measuring must never start the computer again: it may have been stopped while the stats
+    // were read, so this runs in the container as it is, and a stopped one just fails.
+    const containerId = this.#containerId;
+    if (this.#state !== 'running' || containerId === null) return this.#disk.bytes;
     try {
-      const result = await this.exec(
-        { command: 'du', args: ['-s', '-x', '-B1', HOME] },
+      const connection = await this.#connect();
+      const result = await execToCompletion(
+        this.#execTarget(connection, containerId),
+        { command: 'du', args: ['-s', '-x', '-B1', HOME], env: {}, cwd: HOME },
         { timeoutMs: 10_000 },
       );
       const bytes = Number(/^(\d+)/.exec(result.stdout)?.[1]);
