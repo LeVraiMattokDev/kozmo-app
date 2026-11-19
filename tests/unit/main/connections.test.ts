@@ -134,7 +134,15 @@ function setup(options: { keychain?: boolean; localCheck?: boolean; found?: stri
     log: () => undefined,
   });
   const computers = new ComputerRegistry(store, events, dir, {
-    context: { engine, tools, names, instanceId: 'i', hostUser: null, log: () => undefined },
+    context: {
+      engine,
+      tools,
+      names,
+      instanceId: 'i',
+      hostUser: null,
+      log: () => undefined,
+      hiddenHostPaths: () => [],
+    },
     config: () => ({ image: tools.baseImage, sharedFolders: [], authVolumes: [], limits }),
   });
   const closed: string[] = [];

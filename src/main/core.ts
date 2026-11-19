@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants as fsConstants, promises as fs, mkdirSync, statSync } from 'node:fs';
+import {
+  accessSync,
+  constants as fsConstants,
+  promises as fs,
+  mkdirSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import os, { homedir } from 'node:os';
 import path from 'node:path';
 import type { CallName } from '../shared/api';
@@ -24,10 +31,15 @@ import {
   defaultLimits,
   type ResourceLimits,
 } from './computers/container/spec';
+import { socketDirs } from './computers/container/computer';
 import { ToolsVolume } from './computers/container/tools';
-import type { DiscoveryEnvironment, DiscoveryResult } from './computers/engine/discovery';
+import {
+  engineCandidates,
+  type DiscoveryEnvironment,
+  type DiscoveryResult,
+} from './computers/engine/discovery';
 import { EngineService, hostEnvironment } from './computers/engine/service';
-import { computerPathBase } from './computers/paths';
+import { computerPathBase, isInside } from './computers/paths';
 import { execHost } from './computers/process';
 import { ComputerRegistry, toPublicComputer } from './computers/registry';
 import { ProviderRegistry, autonomySetup, defaultAutonomy, signInSpec } from './providers';
@@ -211,7 +223,15 @@ export class Core {
         ? { uid: process.getuid(), gid: process.getgid() }
         : null;
     computers = new ComputerRegistry(store, events, path.join(dataDir, 'computers'), {
-      context: { engine, tools, names, instanceId, hostUser, log },
+      context: {
+        engine,
+        tools,
+        names,
+        instanceId,
+        hostUser,
+        log,
+        hiddenHostPaths: () => this.#hiddenHostPaths(store.getSettings().engineEndpoint),
+      },
       config: (record) => {
         const bot = store.getBot(record.botId);
         const manifest = bot
@@ -301,6 +321,26 @@ export class Core {
     );
     this.#idleTimer.unref();
     return { store, computers: registry, agents, batcher, engine, connections, names };
+  }
+
+  /**
+   * Real paths of this machine no bot may see through a shared folder: Kozmo's own data (its
+   * database, other bots' local folders) and every folder that holds a container engine socket
+   * Kozmo knows of (any of them gives control of this machine).
+   */
+  #hiddenHostPaths(explicitEndpoint: string | null): string[] {
+    const hidden = new Set<string>();
+    try {
+      hidden.add(realpathSync(this.#options.dataDir));
+    } catch {
+      hidden.add(path.resolve(this.#options.dataDir));
+    }
+    const environment = (this.#options.discoveryEnvironment ?? hostEnvironment)();
+    for (const candidate of engineCandidates(environment, explicitEndpoint).candidates) {
+      if (candidate.endpoint.kind === 'unix')
+        for (const dir of socketDirs(candidate.endpoint.path)) hidden.add(dir);
+    }
+    return [...hidden];
   }
 
   /** Stops container computers nobody used for the idle time in the settings. */
@@ -857,6 +897,18 @@ export class Core {
         const stat = hostPath === null ? null : await fs.stat(hostPath).catch(() => null);
         if (hostPath === null || !stat?.isDirectory())
           throw new KozmoError('FILE_NOT_FOUND', 'That folder cannot be shared.');
+        const engine = this.#s.engine.current();
+        const hidden = [
+          ...this.#hiddenHostPaths(this.#s.store.getSettings().engineEndpoint),
+          ...(engine?.engine.endpoint.kind === 'unix'
+            ? socketDirs(engine.engine.endpoint.path)
+            : []),
+        ];
+        if (hidden.some((h) => isInside(h, hostPath)))
+          throw new KozmoError(
+            'FILE_NOT_FOUND',
+            'Kozmo cannot share that folder: it holds Kozmo’s own data or the container engine.',
+          );
         const next = {
           ...record,
           sharedFolders: [...record.sharedFolders, { name, hostPath, readOnly }],

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import path from 'node:path';
 import type { SharedFolder } from '../../../shared/model';
 import type { FoundEngine } from '../engine/discovery';
 import { PID_DIR } from './exec';
@@ -98,6 +99,11 @@ export interface ComputerSpecInput {
   /** Auth volumes of the bot's provider: mounted read-write at their target. */
   authVolumes: readonly { volume: string; target: string }[];
   sharedFolders: readonly SharedFolder[];
+  /**
+   * Real paths of this machine no bot may see even inside a folder shared with it (Kozmo's data,
+   * the folders that hold container engine sockets): each is covered by an empty folder.
+   */
+  hiddenHostPaths?: readonly string[];
   limits: ResourceLimits;
   labels: Readonly<Record<string, string>>;
   engine: Pick<FoundEngine, 'kind'>;
@@ -126,6 +132,16 @@ export function containerSpec(input: ComputerSpecInput): Record<string, unknown>
       Target: `/shared/${folder.name}`,
       ReadOnly: folder.readOnly,
     });
+    for (const hidden of input.hiddenHostPaths ?? []) {
+      const relative = path.relative(folder.hostPath, hidden);
+      if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+      mounts.push({
+        Type: 'tmpfs',
+        Target: `/shared/${folder.name}/${relative.split(path.sep).join('/')}`,
+        ReadOnly: true,
+        TmpfsOptions: { SizeBytes: 64 * 1024, Mode: 0o555 },
+      });
+    }
   }
   const isPodman = input.engine.kind === 'podman';
   return {

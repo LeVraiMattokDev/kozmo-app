@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { KozmoError, describeError, type UserError } from '../../../shared/errors';
 import {
@@ -26,6 +26,7 @@ import {
   openTtyTerminal,
   type ExecTarget,
 } from './exec';
+import { isInside } from '../paths';
 import { ContainerFiles, normalizeContainerPath } from './files';
 import {
   HOME,
@@ -57,6 +58,11 @@ export interface ContainerContext {
   instanceId: string;
   /** The person's user on this machine, for handing back files in shared folders. */
   hostUser: { uid: number; gid: number } | null;
+  /**
+   * Real paths of this machine that must stay out of every computer even when a shared folder
+   * contains them: Kozmo's data and the folders that hold container engine sockets.
+   */
+  hiddenHostPaths: () => readonly string[];
   log: (message: string) => void;
 }
 
@@ -218,6 +224,7 @@ export class ContainerComputer implements Computer {
       toolsReadOnly: true,
       authVolumes: config.authVolumes,
       sharedFolders: config.sharedFolders,
+      hiddenHostPaths: this.#hidden(connection),
       limits: config.limits,
       labels: {},
       engine: connection.engine,
@@ -227,6 +234,16 @@ export class ContainerComputer implements Computer {
     const hash = specHash(spec);
     spec['Labels'] = names.labels('computer', { [LABEL.computer]: this.id, [LABEL.spec]: hash });
     return { spec, hash };
+  }
+
+  /** What to keep out of shared folders: the context's list and the engine in use. */
+  #hidden(connection: EngineConnection): string[] {
+    const hidden = new Set(this.#context.hiddenHostPaths());
+    const endpoint = connection.engine.endpoint;
+    if (endpoint.kind === 'unix') {
+      for (const dir of socketDirs(endpoint.path)) hidden.add(dir);
+    }
+    return [...hidden].sort();
   }
 
   async #ensure(applyChanges: boolean): Promise<void> {
@@ -281,7 +298,7 @@ export class ContainerComputer implements Computer {
       );
       for (const auth of config.authVolumes)
         await client.createVolume(auth.volume, names.labels('auth'));
-      await checkSharedFolders(config.sharedFolders);
+      await checkSharedFolders(config.sharedFolders, this.#hidden(connection));
       progress({ step: 'container', label: 'Creating the computer', fraction: null });
       const saved = names.savedImage(this.id);
       if (await client.imageExists(saved)) spec['Image'] = saved;
@@ -323,7 +340,7 @@ export class ContainerComputer implements Computer {
       }
       if (!inspect.State.Running) {
         // The engine mounts shared folders again at every start, following links.
-        await checkSharedFolders(this.#config().sharedFolders);
+        await checkSharedFolders(this.#config().sharedFolders, this.#hidden(connection));
         this.#setState('starting');
         this.#progress({ step: 'starting', label: 'Starting the computer', fraction: null });
         await connection.client.startContainer(id);
@@ -659,8 +676,17 @@ export class ContainerComputer implements Computer {
  * it mounts a folder, so a bot that can write next to a shared folder (through another share, or
  * another bot's) could otherwise replace it with a link to any folder of this machine.
  */
-export async function checkSharedFolders(folders: readonly SharedFolder[]): Promise<void> {
+export async function checkSharedFolders(
+  folders: readonly SharedFolder[],
+  hidden: readonly string[],
+): Promise<void> {
   for (const folder of folders) {
+    if (hidden.some((h) => isInside(h, folder.hostPath))) {
+      throw new KozmoError(
+        'COMPUTER_UNAVAILABLE',
+        `The shared folder “${folder.name}” holds Kozmo’s own data or the container engine, so no bot may have it. Stop sharing it.`,
+      );
+    }
     const real = await fs.realpath(folder.hostPath).catch(() => null);
     const stat = real === null ? null : await fs.stat(real).catch(() => null);
     if (!stat?.isDirectory()) {
@@ -676,6 +702,26 @@ export async function checkSharedFolders(folders: readonly SharedFolder[]): Prom
         { detail: `${folder.hostPath} now resolves to ${real}` },
       );
     }
+  }
+}
+
+/**
+ * The real folders that hold an engine socket: the one it is reached through and, when that is
+ * a link, the one it points to.
+ */
+export function socketDirs(socketPath: string): string[] {
+  const dirs = new Set<string>();
+  for (const candidate of [socketPath, realpathOrSelf(socketPath)]) {
+    if (existsSync(candidate)) dirs.add(realpathOrSelf(path.dirname(candidate)));
+  }
+  return [...dirs];
+}
+
+function realpathOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
   }
 }
 

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestCore } from '../unit/main/harness';
 import { removeDir } from '../unit/main/harness';
 import { closeCore, createContainerBot, createContainerCore, dialogs, isPodman, sh } from './core';
+import { testEndpoint } from './engine';
 
 /**
  * A hostile bot (root in its computer) tries to reach this machine beyond the folders the person
@@ -53,6 +54,39 @@ describe(`a hostile bot stays in its computer (${isPodman() ? 'Podman' : 'Docker
     mkdirSync(inner);
     await t.call('computers.unshareFolder', { computerId, name: 'inner' });
     await t.call('computers.unshareFolder', { computerId, name: 'outer' });
+    await t.call('computers.stop', { computerId });
+  });
+
+  it('never reaches the container engine or Kozmo’s own data through a shared folder', async () => {
+    const socket = realpathSync(testEndpoint().path);
+    const socketDir = path.dirname(socket);
+    // The folder that holds the engine's socket cannot be shared at all.
+    dialogs.folder = socketDir;
+    await expect(
+      t.call('computers.shareFolder', { computerId, name: 'sockets', readOnly: true }),
+    ).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
+    // A folder around it, and around Kozmo's data, is shared with both hidden.
+    const around = path.dirname(socketDir);
+    await share(t, computerId, 'around', around, true);
+    const data = realpathSync(t.dataDir);
+    let dataShare: string | null = null;
+    if (path.relative(around, data).startsWith('..')) {
+      dataShare = path.dirname(data);
+      await share(t, computerId, 'data', dataShare, true);
+    }
+    await t.call('computers.start', { computerId });
+    const inside = `/shared/around/${path.relative(around, socket)}`;
+    const ping = await exec(`curl -sS --max-time 5 --unix-socket ${inside} http://engine/_ping`);
+    expect(ping.out).not.toBe('OK');
+    const dataInside =
+      dataShare === null
+        ? `/shared/around/${path.relative(around, data)}`
+        : `/shared/data/${path.relative(dataShare, data)}`;
+    expect((await exec(`test -e ${dataInside}/kozmo.db`)).code).not.toBe(0);
+    // The rest of the shared folder is still there.
+    expect((await exec(`test -d /shared/around`)).code).toBe(0);
+    await t.call('computers.unshareFolder', { computerId, name: 'around' });
+    if (dataShare !== null) await t.call('computers.unshareFolder', { computerId, name: 'data' });
     await t.call('computers.stop', { computerId });
   });
 });
