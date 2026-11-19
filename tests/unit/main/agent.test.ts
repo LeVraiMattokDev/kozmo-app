@@ -75,6 +75,34 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
+describe('paths shown for a local computer', () => {
+  it('shows computer paths, never the folder on this machine, wherever the agent names a file', async () => {
+    const t = setup();
+    const { conversationId } = await createFakeBot(t, { autonomy: 'full' });
+    const { turn, items } = await send(t, conversationId, 'paths');
+    expect(turn.state).toBe('completed');
+    const tool = (id: string): ToolCallItem =>
+      must(items.find((i): i is ToolCallItem => i.type === 'tool-call' && i.toolCallId === id));
+    expect(tool('path-edit')).toMatchObject({
+      title: 'Edit /src/app.ts',
+      input: '/src/app.ts',
+      output: 'Wrote /src/app.ts',
+      locations: [{ path: '/src/app.ts', line: 3 }],
+    });
+    expect(tool('path-edit').diffs[0]?.path).toBe('/src/app.ts');
+    expect(tool('path-run')).toMatchObject({ title: 'Run pwd in /', input: 'cd / && pwd' });
+    expect(tool('path-run').terminalOutput?.trim()).toBe('/');
+    const notice = items.find((i) => i.type === 'notice');
+    expect(notice).toMatchObject({ message: 'Saved: Saved to /' });
+    // Streamed text, including a path that arrived one character at a time.
+    expect(botText(items)).toBe('I changed /src/app.ts in /. See /src/app.ts.');
+    // Nothing the interface was sent names the host folder.
+    const sent = JSON.stringify(t.events.of('item.upsert'));
+    expect(sent).not.toContain(t.dataDir);
+    expect(JSON.stringify(items)).not.toContain(t.dataDir);
+  });
+});
+
 describe('ACP client against the fake agent', () => {
   it('streams a plain reply, records usage and names the conversation', async () => {
     const t = setup();

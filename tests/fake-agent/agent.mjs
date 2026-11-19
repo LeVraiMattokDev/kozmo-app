@@ -25,6 +25,9 @@
 //   oversize                                 sends values beyond every limit Kozmo stores
 //   flood                                    asks for huge terminal output and many terminals
 //   huge                                     a reply of several megabytes
+//   paths                                    names files by the paths it sees (titles, a diff,
+//                                            locations, terminal output, a notice, streamed text
+//                                            in one-character pieces)
 //   anything else                            echoes the prompt
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -645,6 +648,47 @@ async function runPrompt(session, prompt) {
     case 'model':
       await streamReply(`Model: ${session.model}`);
       return finish();
+    case 'paths': {
+      const file = path.join(session.cwd, 'src', 'app.ts');
+      toolCall(session, 'path-edit', {
+        title: `Edit ${file}`,
+        kind: 'edit',
+        status: 'in_progress',
+        rawInput: { path: file },
+        locations: [{ path: file, line: 3 }],
+      });
+      toolUpdate(session, 'path-edit', {
+        status: 'completed',
+        content: [
+          { type: 'diff', path: file, oldText: 'const a = 1;\n', newText: 'const a = 2;\n' },
+          textContent(`Wrote ${file}`),
+        ],
+      });
+      const { terminalId } = await runTerminal(session, 'console.log(process.cwd())');
+      toolCall(session, 'path-run', {
+        title: `Run pwd in ${session.cwd}`,
+        kind: 'execute',
+        status: 'in_progress',
+        rawInput: { command: `cd ${session.cwd} && pwd` },
+        content: terminalId ? [{ type: 'terminal', terminalId }] : [],
+      });
+      if (terminalId) {
+        await request('terminal/wait_for_exit', { sessionId: session.id, terminalId });
+        await request('terminal/release', { sessionId: session.id, terminalId });
+      }
+      toolUpdate(session, 'path-run', { status: 'completed' });
+      update(session, {
+        sessionUpdate: 'notice',
+        severity: 'info',
+        title: 'Saved',
+        description: `Saved to ${session.cwd}`,
+      });
+      await streamReply(`I changed ${file} in ${session.cwd}.`, { chunkWords: 1, delayMs: 0 });
+      // Then the same again one character at a time, so paths arrive split in pieces.
+      for (const char of ` See ${file}.`) say(session, char);
+      reply += ` See ${file}.`;
+      return finish();
+    }
     default:
       await streamReply(`You said: ${text}`);
       update(session, {

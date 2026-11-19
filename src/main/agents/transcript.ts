@@ -14,6 +14,7 @@ import type {
   Usage,
   UserMessageItem,
 } from '../../shared/model';
+import { hostPathsToComputerPaths, pendingRootSuffix } from '../computers/paths';
 import type { ItemBatcher } from './batcher';
 
 /** Largest stored size of one text field of a tool call (output, terminal output, diff side). */
@@ -162,6 +163,13 @@ export class Transcript {
   readonly #terminals = new Map<string, Set<string>>();
   #plan: PlanItem | null = null;
   #compaction: NoticeItem | null = null;
+  /**
+   * Host folders that agent paths start with on a local computer (empty in a container, where
+   * agent paths are already computer paths). Paths under them are shown as computer paths.
+   */
+  #roots: readonly string[] = [];
+  /** Streamed text held back because it may be the start of a host path. */
+  #held = '';
 
   constructor(deps: TranscriptDeps) {
     this.#deps = deps;
@@ -172,7 +180,23 @@ export class Transcript {
     return this.#deps.conversationId;
   }
 
+  /** Sets the host folders whose paths are rewritten as computer paths (see `#roots`). */
+  setPathRoots(roots: readonly string[]): void {
+    this.#releaseHeld();
+    this.#roots = roots.filter((r) => r.length > 1);
+  }
+
+  /** Agent text as the person should see it: host paths of the computer become computer paths. */
+  #paths(text: string): string {
+    return this.#roots.length === 0 ? text : hostPathsToComputerPaths(text, this.#roots);
+  }
+
+  #pathsOrNull(text: string | null): string | null {
+    return text === null ? null : this.#paths(text);
+  }
+
   beginTurn(turnId: string): void {
+    this.#releaseHeld();
     this.#turnId = turnId;
     this.#text = null;
     this.#tools.clear();
@@ -187,6 +211,8 @@ export class Transcript {
   }
 
   #base(): { id: string; conversationId: string; turnId: string; seq: number; createdAt: number } {
+    // Text held back belongs to the item before this one.
+    this.#releaseHeld();
     const id = this.#deps.newId();
     this.#lastItemId = id;
     return {
@@ -209,7 +235,13 @@ export class Transcript {
   }
 
   notice(level: NoticeItem['level'], message: string, code: string | null = null): NoticeItem {
-    const item: NoticeItem = { ...this.#base(), type: 'notice', level, code, message };
+    const item: NoticeItem = {
+      ...this.#base(),
+      type: 'notice',
+      level,
+      code,
+      message: this.#paths(message),
+    };
     this.#emit(item);
     return item;
   }
@@ -225,6 +257,7 @@ export class Transcript {
       ...this.#base(),
       type: 'approval-request',
       ...fields,
+      title: this.#paths(fields.title),
       state: 'pending',
       chosenOptionId: null,
     };
@@ -247,15 +280,26 @@ export class Transcript {
     return this.#tools.get(toolCallId);
   }
 
-  #appendText(type: 'bot-message' | 'thought', text: string, messageId: string | null): void {
-    if (text === '') return;
+  #appendText(type: 'bot-message' | 'thought', raw: string, messageId: string | null): void {
+    if (raw === '') return;
     const current = this.#text;
-    if (
-      current &&
+    const continues =
+      current !== null &&
       current.item.type === type &&
       current.item.id === this.#lastItemId &&
-      (messageId === null || current.messageId === null || current.messageId === messageId)
-    ) {
+      (messageId === null || current.messageId === null || current.messageId === messageId);
+    if (!continues) this.#releaseHeld();
+    // A host path may arrive in pieces: keep back what could be the start of one.
+    const pending = this.#held + raw;
+    const hold = this.#roots.length === 0 ? 0 : pendingRootSuffix(pending, this.#roots);
+    const ready = pending.slice(0, pending.length - hold);
+    const before = continues ? current.item.text : '';
+    let text =
+      this.#roots.length === 0 ? ready : hostPathsToComputerPaths(ready, this.#roots, before);
+    const held = pending.slice(pending.length - hold);
+    if (continues) {
+      this.#held = held;
+      if (text === '') return;
       const room = MAX_MESSAGE_CHARS - current.item.text.length;
       if (room <= 0) return; // Already cut.
       if (text.length > room) text = `${text.slice(0, room)}${CUT_MARK}`;
@@ -264,10 +308,25 @@ export class Transcript {
       this.#deps.batcher.append(item, text);
       return;
     }
+    // Nothing is held here (released above), so the new item starts clean.
     if (text.length > MAX_MESSAGE_CHARS) text = `${text.slice(0, MAX_MESSAGE_CHARS)}${CUT_MARK}`;
     const item = { ...this.#base(), type, text };
+    this.#held = held;
     this.#text = { item, messageId };
     this.#emit(item);
+  }
+
+  /** Adds text held back to the message it belongs to, now that nothing more will follow it. */
+  #releaseHeld(): void {
+    const held = this.#held;
+    if (held === '') return;
+    this.#held = '';
+    const current = this.#text;
+    if (!current || current.item.id !== this.#lastItemId) return;
+    const text = hostPathsToComputerPaths(held, this.#roots, current.item.text);
+    const item = { ...current.item, text: current.item.text + text };
+    this.#text = { item, messageId: current.messageId };
+    this.#deps.batcher.append(item, text);
   }
 
   #upsertTool(update: acp.ToolCall | acp.ToolCallUpdate, isNew: boolean): void {
@@ -292,20 +351,22 @@ export class Transcript {
       if (update.kind !== null) item = { ...item, kind: mapToolKind(update.kind) };
     }
     if (update.title !== undefined && update.title !== null)
-      item = { ...item, title: update.title.slice(0, MAX_TITLE_CHARS) };
+      item = { ...item, title: this.#paths(update.title).slice(0, MAX_TITLE_CHARS) };
     if (update.status !== undefined && update.status !== null) {
       item = { ...item, status: mapToolStatus(update.status) };
     }
-    if (update.rawInput !== undefined) item = { ...item, input: summarizeInput(update.rawInput) };
+    if (update.rawInput !== undefined)
+      item = { ...item, input: this.#pathsOrNull(summarizeInput(update.rawInput)) };
     if (update.locations) {
       item = {
         ...item,
-        locations: update.locations
-          .slice(0, MAX_LIST_ENTRIES)
-          .map((l) => ({ path: l.path.slice(0, 4096), line: l.line ?? null })),
+        locations: update.locations.slice(0, MAX_LIST_ENTRIES).map((l) => ({
+          path: this.#paths(l.path).slice(0, 4096),
+          line: l.line ?? null,
+        })),
       };
-      if (item.input === null && update.locations[0])
-        item = { ...item, input: update.locations[0].path };
+      if (item.input === null && item.locations[0])
+        item = { ...item, input: item.locations[0].path };
     }
     if (update.content) {
       const texts: string[] = [];
@@ -314,7 +375,7 @@ export class Transcript {
       let truncated = item.truncated;
       for (const content of update.content) {
         if (content.type === 'content') {
-          texts.push(contentBlockToText(content.content));
+          texts.push(this.#paths(contentBlockToText(content.content)));
         } else if (content.type === 'diff') {
           // Many diffs are kept up to a total size; the rest are counted as truncated.
           if (diffs.length >= MAX_LIST_ENTRIES || diffChars >= MAX_DIFF_CHARS_TOTAL) {
@@ -327,7 +388,7 @@ export class Transcript {
               : clipHead(content.oldText);
           const newText = clipHead(content.newText);
           diffs.push({
-            path: content.path.slice(0, 4096),
+            path: this.#paths(content.path).slice(0, 4096),
             oldText: oldText?.text ?? null,
             newText: newText.text,
             truncated: (oldText?.clipped ?? false) || newText.clipped,
@@ -347,7 +408,7 @@ export class Transcript {
       item = { ...item, output: texts.length > 0 ? output.text : item.output, diffs, truncated };
     }
     if (update.rawOutput !== undefined && item.output === null) {
-      const raw = rawOutputText(update.rawOutput);
+      const raw = this.#pathsOrNull(rawOutputText(update.rawOutput));
       if (raw !== null) {
         const output = clipHead(raw);
         item = { ...item, output: output.text, truncated: item.truncated || output.clipped };
@@ -362,7 +423,7 @@ export class Transcript {
   terminalOutput(terminalId: string, output: string): void {
     const toolCallIds = this.#terminals.get(terminalId);
     if (!toolCallIds) return;
-    const clipped = clipTail(output);
+    const clipped = clipTail(this.#paths(output));
     for (const toolCallId of toolCallIds) {
       const item = this.#tools.get(toolCallId);
       if (!item || item.terminalOutput === clipped.text) continue;
@@ -400,7 +461,7 @@ export class Transcript {
         return {};
       case 'plan': {
         const entries: PlanEntry[] = update.entries.slice(0, MAX_LIST_ENTRIES).map((e) => ({
-          content: e.content.slice(0, MAX_PLAN_ENTRY_CHARS),
+          content: this.#paths(e.content).slice(0, MAX_PLAN_ENTRY_CHARS),
           priority: e.priority,
           status: e.status === 'in_progress' ? 'in-progress' : e.status,
         }));
@@ -459,8 +520,12 @@ export class Transcript {
     }
   }
 
-  /** Marks tool calls still pending or running as failed, so nothing spins after a turn ends. */
+  /**
+   * At the end of a turn: releases streamed text held back, and marks tool calls still pending
+   * or running as failed, so nothing spins after a turn ends.
+   */
   settleOpenToolCalls(): void {
+    this.#releaseHeld();
     for (const [id, item] of this.#tools) {
       if (item.status === 'pending' || item.status === 'running') {
         const next: ToolCallItem = { ...item, status: 'failed' };

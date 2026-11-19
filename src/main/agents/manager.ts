@@ -452,6 +452,8 @@ export class AgentManager {
     });
     Object.assign(launch.env, preparation.env);
     live.sessionMode = launch.sessionMode;
+    // On a local computer the agent sees this machine's paths; the person sees computer paths.
+    live.transcript.setPathRoots(agentRoots(computer));
     const terminals = new ClientTerminals(computer, (terminalId, output) =>
       live.transcript.terminalOutput(terminalId, output),
     );
@@ -1036,6 +1038,12 @@ export class AgentManager {
     if (!bot) throw new KozmoError('NOT_FOUND');
     return bot;
   }
+}
+
+/** Host folders an agent's paths start with when they are not computer paths (a local computer). */
+export function agentRoots(computer: Pick<Computer, 'toAgentPath'>): string[] {
+  const root = computer.toAgentPath('/');
+  return root === '/' ? [] : [root];
 }
 
 /** A conversation title from the first message: its first line, shortened. */

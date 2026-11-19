@@ -134,3 +134,82 @@ export function hostToComputerPath(roots: readonly string[], hostPath: string): 
   }
   throw outside(`Agent path outside the computer: ${hostPath}`);
 }
+
+/** Characters that continue a file name, so a root followed by one of them is another path. */
+const NAME_CHAR = /[A-Za-z0-9._~-]/;
+
+/** Whether the character at `index` continues a name (a final dot ends a sentence instead). */
+function continuesName(text: string, index: number): boolean {
+  const char = text[index] ?? '';
+  if (!NAME_CHAR.test(char)) return false;
+  return char !== '.' || NAME_CHAR.test(text[index + 1] ?? '');
+}
+
+/**
+ * Rewrites, in free text from an agent (a tool title, a command, its output, a diff header), the
+ * host paths of a local computer's folder as computer paths: `<root>/src/app.ts` becomes
+ * `/src/app.ts` and `<root>` on its own becomes `/`. A root that is only the start of a longer
+ * name (`<root>-old`) or the end of one is left alone. `before` is the character that precedes
+ * `text` when it continues earlier text, so a root split across pieces is judged correctly.
+ */
+export function hostPathsToComputerPaths(
+  text: string,
+  roots: readonly string[],
+  before = '',
+): string {
+  const usable = roots
+    .filter((r) => r.length > 1 && text.includes(r))
+    .sort((a, b) => b.length - a.length);
+  if (usable.length === 0) return text;
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const root = usable.find((r) => text.startsWith(r, i));
+    const previous = i === 0 ? before.slice(-1) : (text[i - 1] ?? '');
+    const next = root ? (text[i + root.length] ?? '') : '';
+    if (root && !NAME_CHAR.test(previous) && !continuesName(text, i + root.length)) {
+      let end = i + root.length;
+      if (next === '/' || (next === '\\' && root.includes('\\'))) {
+        // The rest of the path; on Windows its separators become POSIX ones.
+        while (end < text.length && !/[\s"'`<>|*?]/.test(text[end] ?? '')) {
+          out += text[end] === '\\' && root.includes('\\') ? '/' : (text[end] ?? '');
+          end++;
+        }
+      } else {
+        out += '/';
+      }
+      i = end;
+      continue;
+    }
+    out += text[i] ?? '';
+    i++;
+  }
+  return out;
+}
+
+/**
+ * How many characters at the end of `text` could be the start of one of `roots` (or a whole root
+ * whose next character has not arrived yet), so streamed text can hold them back until it knows.
+ */
+export function pendingRootSuffix(text: string, roots: readonly string[]): number {
+  const usable = roots.filter((r) => r.length > 1);
+  let longest = 0;
+  for (const root of usable) {
+    for (let length = Math.min(root.length, text.length); length > longest; length--) {
+      if (root.startsWith(text.slice(text.length - length))) {
+        longest = length;
+        break;
+      }
+    }
+  }
+  // A whole root just before the part held back waits too: what follows it decides how it
+  // reads (and a dot right after it may still become part of a longer name).
+  const rest = text.slice(0, text.length - longest);
+  const whole = usable.find((r) => rest.endsWith(r));
+  if (whole) longest += whole.length;
+  else if (longest === 0 && text.endsWith('.')) {
+    const dotted = usable.find((r) => text.slice(0, -1).endsWith(r));
+    if (dotted) longest = dotted.length + 1;
+  }
+  return longest;
+}
