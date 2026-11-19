@@ -40,7 +40,7 @@ const BootstrapEvent = z.discriminatedUnion('event', [
   }),
 ]);
 
-/** Every file of `computer/` with its content, in a stable order: what defines the tools volume. */
+/** Every file of `computer/` but its documentation, in a stable order: what defines the tools volume. */
 export function computerFingerprint(computerDir: string): string {
   const hash = createHash('sha256');
   const walk = (dir: string, rel: string): void => {
@@ -48,6 +48,8 @@ export function computerFingerprint(computerDir: string): string {
       const absolute = path.join(dir, name);
       const relative = `${rel}/${name}`;
       if (statSync(absolute).isDirectory()) walk(absolute, relative);
+      else if (name.endsWith('.md'))
+        continue; // Documentation does not change the volume.
       else {
         hash.update(`${relative}\0`);
         hash.update(readFileSync(absolute));

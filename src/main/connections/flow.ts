@@ -156,3 +156,56 @@ export class SignInFlow {
     return this.#set('cancelled', null);
   }
 }
+
+/** What a token looks like on screen once Kozmo has hidden it. */
+export const TOKEN_MASK = '[token kept by Kozmo]';
+
+/**
+ * Hides a token from terminal output before it is shown, even when it arrives in pieces: text
+ * that could be the start of a token is held back until it is clearly not one, is complete, or
+ * nothing more arrives (then it is hidden anyway). The sign-in flow still sees the raw output.
+ */
+export class TokenRedactor {
+  readonly #prefix: string;
+  readonly #token: RegExp;
+  #held = '';
+
+  /** `prefix` is the fixed start of every token, for example `sk-ant-oat01-`. */
+  constructor(prefix: string) {
+    this.#prefix = prefix;
+    this.#token = new RegExp(`${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[A-Za-z0-9_-]*`, 'g');
+  }
+
+  /** Returns what can be shown now. */
+  push(data: string): string {
+    const text = this.#held + data;
+    const hold = this.#holdFrom(text);
+    this.#held = text.slice(hold);
+    return text.slice(0, hold).replace(this.#token, TOKEN_MASK);
+  }
+
+  /** Returns what was held back (hidden if it may be a token). Call when output pauses or ends. */
+  flush(): string {
+    const text = this.#held;
+    this.#held = '';
+    // Only text that begins with the whole prefix can hold (part of) a token.
+    return text.startsWith(this.#prefix) ? text.replace(this.#token, TOKEN_MASK) : text;
+  }
+
+  get holding(): boolean {
+    return this.#held !== '';
+  }
+
+  /** Where a possible, unfinished token starts in `text` (its length when there is none). */
+  #holdFrom(text: string): number {
+    // A complete prefix followed only by token characters up to the end: still arriving.
+    const lastFull = text.lastIndexOf(this.#prefix);
+    if (lastFull >= 0 && /^[A-Za-z0-9_-]*$/.test(text.slice(lastFull + this.#prefix.length)))
+      return lastFull;
+    // The end of the text is the beginning of the prefix.
+    for (let length = Math.min(this.#prefix.length - 1, text.length); length > 0; length--) {
+      if (this.#prefix.startsWith(text.slice(text.length - length))) return text.length - length;
+    }
+    return text.length;
+  }
+}

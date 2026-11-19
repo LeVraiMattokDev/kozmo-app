@@ -20,6 +20,10 @@
 ```sh
 npm run lint && npm run typecheck && npm run format:check && npm test && npm run build
 xvfb-run -a npm run test:e2e   # or just `npm run test:e2e` with a display
+npm run test:containers                            # Docker (default)
+KOZMO_TEST_ENGINE=podman npm run test:containers   # rootless Podman (starts its API service)
 ```
+
+The container tests download about 1.5 GB into a `kozmo-test-tools` volume the first time; `KOZMO_TEST_KEEP_TOOLS=1` keeps it between runs, and `KOZMO_TEST_REAL_OPENCODE=1` adds a real conversation with OpenCode's free model. Every engine object they create is named `kozmo-test-…` and removed at the end.
 
 CI runs the same on Ubuntu, Windows, macOS and Arch Linux, and builds unsigned installers.

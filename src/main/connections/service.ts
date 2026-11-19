@@ -27,7 +27,7 @@ import { toKozmoError } from '../computers/engine/errors';
 import type { ComputerRegistry } from '../computers/registry';
 import { apiKeyVariable, signInSpec, substitute, type ProviderRegistry } from '../providers';
 import type { Store } from '../storage/store';
-import { SignInFlow, type FlowEvent } from './flow';
+import { SignInFlow, TokenRedactor, type FlowEvent } from './flow';
 
 export interface Secrets {
   isAvailable(): Promise<boolean>;
@@ -594,9 +594,27 @@ export class ConnectionService {
     });
     live.terminal = terminal;
     this.#apply(live, live.flow.started());
+    // A printed token never reaches the interface: it is hidden before output is shown.
+    const prefix = spec.tokenPattern
+      ? (/^[A-Za-z0-9-]+/.exec(spec.tokenPattern)?.[0] ?? null)
+      : null;
+    const redactor = prefix ? new TokenRedactor(prefix) : null;
+    let flushTimer: NodeJS.Timeout | null = null;
     terminal.onData((data) => {
-      this.#output(live, data);
       this.#apply(live, live.flow.output(data));
+      if (!redactor) {
+        this.#output(live, data);
+        return;
+      }
+      const visible = redactor.push(data);
+      if (visible) this.#output(live, visible);
+      if (flushTimer) clearTimeout(flushTimer);
+      flushTimer = redactor.holding
+        ? setTimeout(() => {
+            const rest = redactor.flush();
+            if (rest) this.#output(live, rest);
+          }, 300)
+        : null;
     });
     terminal.onExit((code) => {
       this.#apply(live, live.flow.exited(code));

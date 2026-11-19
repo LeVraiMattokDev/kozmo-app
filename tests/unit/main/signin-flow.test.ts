@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { SignInFlow, stripAnsi } from '../../../src/main/connections/flow';
+import {
+  SignInFlow,
+  TOKEN_MASK,
+  TokenRedactor,
+  stripAnsi,
+} from '../../../src/main/connections/flow';
 
 const claudeToken = `sk-ant-oat01-${'Ab1_-'.repeat(20)}`;
 
@@ -81,5 +86,32 @@ describe('the sign-in state machine', () => {
     expect(flow.link).toBe(
       'https://claude.com/cai/oauth/authorize?code=true&scope=user%3Ainference',
     );
+  });
+});
+
+describe('hiding a printed token', () => {
+  it('never shows a token, whatever the pieces it arrives in', () => {
+    const output = `Your token:\r\n${claudeToken}\r\nStore it safely.`;
+    for (let size = 1; size <= output.length; size += 3) {
+      const redactor = new TokenRedactor('sk-ant-oat01-');
+      let shown = '';
+      for (let i = 0; i < output.length; i += size)
+        shown += redactor.push(output.slice(i, i + size));
+      shown += redactor.flush();
+      expect(shown).toBe(`Your token:\r\n${TOKEN_MASK}\r\nStore it safely.`);
+      expect(shown).not.toContain('Ab1_-');
+    }
+  });
+
+  it('holds back only what may be a token, and hides it if output stops there', () => {
+    const redactor = new TokenRedactor('sk-ant-oat01-');
+    expect(redactor.push('ask me')).toBe('ask me');
+    expect(redactor.push(' sk')).toBe(' ');
+    expect(redactor.holding).toBe(true);
+    expect(redactor.push('y blue')).toBe('sky blue');
+    expect(redactor.push('sk-ant-oat01-abc')).toBe('');
+    expect(redactor.flush()).toBe(TOKEN_MASK);
+    expect(redactor.push('Yes')).toBe('Ye');
+    expect(redactor.flush()).toBe('s');
   });
 });
