@@ -27,7 +27,6 @@ export const AGENT_ENV = [
   'IS_SANDBOX=1', // Claude Code: allows bypassPermissions as root inside a sandbox
   'PI_OFFLINE=0',
   'OPENCODE_DISABLE_AUTOUPDATE=true',
-  'NO_BROWSER=true', // Gemini CLI: print the URL instead of trying to open a browser
 ];
 
 export function botComputerSpec({ image = BASE_IMAGE, home, tools, shared, sharedRo = false, hostname = 'bot', memory = 4 * 1024 ** 3, pids = 1024, labels = {}, isPodman = false } = {}) {
