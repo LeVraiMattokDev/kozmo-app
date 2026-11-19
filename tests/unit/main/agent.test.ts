@@ -609,3 +609,15 @@ describe('Core API', () => {
     );
   });
 });
+
+describe('protocol errors', () => {
+  it('fails the turn when the agent breaks the protocol, and keeps working', async () => {
+    const t = setup();
+    const { conversationId } = await createFakeBot(t);
+    const { turn } = await send(t, conversationId, 'garbage');
+    expect(turn.state).toBe('failed');
+    expect(turn.error?.code).toBe('AGENT_PROTOCOL');
+    const next = await send(t, conversationId, 'hello after garbage');
+    expect(next.turn.state).toBe('completed');
+  });
+});

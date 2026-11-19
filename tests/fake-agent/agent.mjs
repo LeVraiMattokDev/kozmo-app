@@ -15,6 +15,7 @@
 //   files [name=notes.txt]                   writes and reads a file through the client
 //   error                                    the prompt fails with a JSON-RPC error
 //   crash                                    streams a little, then the process exits
+//   garbage                                  breaks the protocol (non-JSON line, invalid result)
 //   hang                                     streams a little, then ignores everything
 //   slow [seconds=30]                        streams slowly and honours cancel
 //   remember                                 says how many earlier prompts the session has
@@ -516,6 +517,11 @@ async function runPrompt(session, prompt) {
       log('crashing on purpose');
       process.exit(1);
       return NO_RESPONSE;
+    case 'garbage':
+      // Breaks the protocol: a line that is not JSON, then an invalid prompt result.
+      process.stdout.write('this is not JSON\n');
+      await streamReply('Here comes nonsense. ');
+      return { nope: true };
     case 'hang':
       await streamReply('I will now stop responding. ');
       hung = true;

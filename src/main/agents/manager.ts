@@ -1,4 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk';
+import { z } from 'zod';
 import {
   KozmoError,
   describeError,
@@ -92,6 +93,30 @@ interface LiveConversation {
   /** Session updates are dropped while `session/load` replays history Kozmo already has. */
   replaying: boolean;
   run: TurnRun | null;
+}
+
+/**
+ * The SDK validates what the agent sends in requests and notifications, but passes results of
+ * Kozmo's own requests through as they came. These check the fields Kozmo relies on.
+ */
+const knownStopReasons = [
+  'end_turn',
+  'max_tokens',
+  'max_turn_requests',
+  'refusal',
+  'cancelled',
+] as const;
+const PromptResultSchema = z.looseObject({ stopReason: z.string() });
+const NewSessionResultSchema = z.looseObject({ sessionId: z.string().min(1).max(500) });
+
+function checkResult<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new KozmoError('AGENT_PROTOCOL', undefined, {
+      detail: `Invalid ${what} result: ${parsed.error.message}`,
+    });
+  }
+  return parsed.data;
 }
 
 const LOAD_HISTORY_MESSAGES = 30;
@@ -274,7 +299,17 @@ export class AgentManager {
     if (over()) return;
 
     if (outcome.kind === 'response') {
-      const stop = outcome.response.stopReason;
+      const result = PromptResultSchema.safeParse(outcome.response);
+      if (!result.success) {
+        this.#deps.log(`Invalid session/prompt result: ${result.error.message}`);
+        this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_PROTOCOL').toUserError());
+        return;
+      }
+      const reported = result.data.stopReason;
+      const stop: StopReason = (knownStopReasons as readonly string[]).includes(reported)
+        ? (reported as StopReason)
+        : 'end_turn';
+      if (stop !== reported) this.#deps.log(`Unknown stop reason ${reported}; treated as end_turn`);
       if (stop === 'cancelled' || run.cancelRequested) {
         this.#finish(live, run, 'cancelled', 'cancelled', null);
         return;
@@ -475,7 +510,7 @@ export class AgentManager {
         this.#deps.timeouts.sessionMs,
         () => new KozmoError('AGENT_TIMEOUT'),
       );
-      sessionId = created.sessionId;
+      sessionId = checkResult(NewSessionResultSchema, created, 'session/new').sessionId;
       configOptions = created.configOptions;
       const history = historyContext(store, live.conversationId, live.run?.turn.id ?? null);
       if (history) prefixParts.push(history);
@@ -498,16 +533,17 @@ export class AgentManager {
     bot: Bot,
     options: acp.SessionConfigOption[] | null,
   ): Promise<void> {
-    if (bot.model === null || !options) return;
+    if (bot.model === null || !Array.isArray(options)) return;
     const manifest = this.#deps.providers.get(bot.providerId);
     if (manifest.modelSelection.kind !== 'session-config') return;
-    const option = options.find((o) => o.category === 'model' && o.type === 'select');
-    if (!option || option.type !== 'select' || option.currentValue === bot.model) return;
-    const values = option.options
-      .flatMap((o) => ('group' in o ? o.options : [o]))
-      .map((o) => o.value);
-    if (!values.includes(bot.model)) return;
+    // Results are not validated by the SDK: a malformed option list only skips model selection.
     try {
+      const option = options.find((o) => o.category === 'model' && o.type === 'select');
+      if (!option || option.type !== 'select' || option.currentValue === bot.model) return;
+      const values = option.options
+        .flatMap((o) => ('group' in o ? o.options : [o]))
+        .map((o) => o.value);
+      if (!values.includes(bot.model)) return;
       await connection.agent.request(acp.methods.agent.session.setConfigOption, {
         sessionId,
         configId: option.id,
