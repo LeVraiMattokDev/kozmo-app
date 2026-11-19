@@ -1,9 +1,12 @@
 /**
  * Performance harness: measures the budgets in docs/ARCHITECTURE.md against the built app (or
- * a packaged one with KOZMO_PERF_EXECUTABLE) with a 2,000-item conversation.
+ * a packaged one with KOZMO_PERF_EXECUTABLE) with 2,000-item conversations.
  *
- * It reports rather than fails for now: results go to the console and to
- * test-results/perf.json. Set KOZMO_PERF_ENFORCE=1 to fail on a missed budget.
+ * Results go to the console and to test-results/perf.json. Set KOZMO_PERF_ENFORCE=1 to fail on
+ * a missed budget.
+ *
+ * Switch times are measured from the input event to the next frame painted after the new
+ * content is in the page, inside the renderer, so they include React's work, layout and paint.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -22,66 +25,18 @@ interface Result {
   withinBudget: boolean;
 }
 
-function seed(dataDir: string): void {
-  const store = new Store(Database.open(path.join(dataDir, 'kozmo.db')));
-  const now = Date.now();
-  const computerFolder = path.join(dataDir, 'computers', 'perf');
-  mkdirSync(computerFolder, { recursive: true });
-  store.transaction(() => {
-    store.insertComputer({
-      id: 'perf-computer',
-      botId: 'perf-bot',
-      kind: 'local',
-      state: 'stopped',
-      image: null,
-      localPath: computerFolder,
-      localPathOwned: true,
-      homePath: '/',
-      sharedFolders: [],
-      error: null,
-      createdAt: now,
-    });
-    store.insertBot({
-      id: 'perf-bot',
-      name: 'Perf',
-      avatar: { body: 'round', face: 'focus', palette: 'iris', accessory: 'none' },
-      role: 'Load',
-      instructions: '',
-      providerId: 'fake',
-      model: null,
-      autonomy: 'full',
-      computerId: 'perf-computer',
-      agentCommand: null,
-      createdAt: now,
-      updatedAt: now,
-      archivedAt: null,
-    });
-    for (const [id, title, updatedAt] of [
-      ['long', 'Long conversation', now],
-      ['short', 'Short conversation', now - 1000],
-    ] as const) {
-      store.insertConversation({
-        id,
-        botId: 'perf-bot',
-        title,
-        titleIsCustom: true,
-        agentSessionId: null,
-        createdAt: now,
-        updatedAt,
-        archivedAt: null,
-      });
-    }
-  });
-  const paragraph =
-    'The bot read the files, ran the tests and wrote a summary of what changed and why it matters for the next release. ';
+const paragraph =
+  'The bot read the files, ran the tests and wrote a summary of what changed and why it matters for the next release. ';
+
+function longTranscript(conversationId: string, now: number): Item[] {
   const items: Item[] = [];
   for (let seq = 0; seq < ITEMS; seq++) {
     const base = {
-      id: `long-${seq}`,
-      conversationId: 'long',
-      turnId: `turn-${Math.floor(seq / 4)}`,
+      id: `${conversationId}-${seq}`,
+      conversationId,
+      turnId: `${conversationId}-turn-${Math.floor(seq / 4)}`,
       seq,
-      createdAt: now,
+      createdAt: now - (ITEMS - seq) * 1000,
     };
     switch (seq % 4) {
       case 0:
@@ -114,29 +69,101 @@ function seed(dataDir: string): void {
         items.push({
           ...base,
           type: 'bot-message',
-          text: `## Answer ${seq}\n\n${paragraph.repeat(4)}`,
+          text:
+            seq % 12 === 3
+              ? `## Answer ${seq}\n\n${paragraph.repeat(2)}\n\n\`\`\`ts\nexport const answer${seq} = ${seq};\n\`\`\`\n\n- one point\n- another point`
+              : `## Answer ${seq}\n\n${paragraph.repeat(4)}`,
         });
     }
   }
-  store.saveItems(items, now);
-  store.saveItems(
-    [
-      {
-        id: 'short-0',
-        conversationId: 'short',
-        turnId: 'short-turn',
-        seq: 0,
+  return items;
+}
+
+/** Three bots: two with a 2,000-item conversation, and a small one. */
+function seed(dataDir: string): void {
+  const store = new Store(Database.open(path.join(dataDir, 'kozmo.db')));
+  const now = Date.now();
+  const bots = [
+    { id: 'perf-a', name: 'Perf', palette: 'iris' as const },
+    { id: 'perf-b', name: 'Second', palette: 'ember' as const },
+    { id: 'perf-c', name: 'Third', palette: 'moss' as const },
+  ];
+  store.transaction(() => {
+    bots.forEach((bot, index) => {
+      const folder = path.join(dataDir, 'computers', bot.id);
+      mkdirSync(folder, { recursive: true });
+      store.insertComputer({
+        id: `${bot.id}-computer`,
+        botId: bot.id,
+        kind: 'local',
+        state: 'stopped',
+        image: null,
+        localPath: folder,
+        localPathOwned: true,
+        homePath: '/',
+        sharedFolders: [],
+        error: null,
         createdAt: now,
-        type: 'user-message',
-        text: 'Hi',
-      },
-    ],
-    now,
-  );
+      });
+      store.insertBot({
+        id: bot.id,
+        name: bot.name,
+        avatar: { body: 'round', face: 'focus', palette: bot.palette, accessory: 'none' },
+        role: 'Load',
+        instructions: '',
+        providerId: 'fake',
+        model: null,
+        autonomy: 'full',
+        computerId: `${bot.id}-computer`,
+        agentCommand: null,
+        createdAt: now + index,
+        updatedAt: now,
+        archivedAt: null,
+      });
+    });
+    for (const [id, botId, title, updatedAt] of [
+      ['long', 'perf-a', 'Long conversation', now],
+      ['short', 'perf-a', 'Short conversation', now - 1000],
+      ['long-b', 'perf-b', 'Second long conversation', now],
+      ['small-c', 'perf-c', 'Small conversation', now],
+    ] as const) {
+      store.insertConversation({
+        id,
+        botId,
+        title,
+        titleIsCustom: true,
+        agentSessionId: null,
+        createdAt: now,
+        updatedAt,
+        archivedAt: null,
+      });
+    }
+  });
+  store.saveItems(longTranscript('long', now), now);
+  store.saveItems(longTranscript('long-b', now), now);
+  for (const conversationId of ['short', 'small-c']) {
+    store.saveItems(
+      [
+        {
+          id: `${conversationId}-0`,
+          conversationId,
+          turnId: `${conversationId}-turn`,
+          seq: 0,
+          createdAt: now,
+          type: 'user-message',
+          text: 'Hi',
+        },
+      ],
+      now,
+    );
+  }
   store.db.close();
 }
 
-/** Time from `action` to the next frame after `done()` becomes true, in the page. */
+/**
+ * Runs `action` (a function body) in the page, waits until `done` (returned by it) is true, then
+ * returns the time from the start to the next frame.
+ */
 async function timeToFrame(page: Page, action: string): Promise<number> {
   return page.evaluate(async (script) => {
     const start = performance.now();
@@ -183,9 +210,29 @@ const median = (values: number[]): number => {
 };
 const round = (n: number): number => Math.round(n * 10) / 10;
 
-test('performance budgets with a 2,000-item conversation', async () => {
+/** Page script: the visible conversation shows `conversationId` with its items rendered. */
+const showing = (conversationId: string, minItems: number): string =>
+  `return () => {
+     const view = document.querySelector('[data-conversation="${conversationId}"][data-active="true"]');
+     const transcript = view && view.querySelector('[data-testid="transcript"]');
+     return !!transcript && transcript.dataset.loading === 'false' &&
+       Number(transcript.dataset.items) >= ${minItems} &&
+       transcript.querySelectorAll('[data-testid="item"]').length > 0;
+   };`;
+
+const clickBot = (name: string): string =>
+  `[...document.querySelectorAll('[data-testid="bot-item"]')]
+     .find((b) => b.getAttribute('aria-label')?.startsWith('${name}'))?.click();`;
+
+const pressKey = (key: string, code: string, extra = ''): string =>
+  `window.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', code: '${code}', ctrlKey: true, bubbles: true${extra} }));`;
+
+test('performance budgets with 2,000-item conversations', async () => {
   const dataDir = newDataDir();
   const results: Result[] = [];
+  const add = (name: string, budget: string, measured: string, ok: boolean): void => {
+    results.push({ name, budget, measured, withinBudget: ok });
+  };
   try {
     seed(dataDir);
     const started = Date.now();
@@ -197,76 +244,121 @@ test('performance budgets with a 2,000-item conversation', async () => {
       return performance.timeOrigin + (mark?.startTime ?? 0);
     });
     const firstFrame = interactiveAt - started;
-    results.push({
-      name: 'Window to first interactive frame',
-      budget: '1000 ms',
-      measured: `${round(firstFrame)} ms`,
-      withinBudget: firstFrame <= 1000,
-    });
-
-    // Open the bot: loads the long conversation (its most recent page of items).
-    const openBot = await timeToFrame(
-      page,
-      `document.querySelector('[data-testid="bot-item"]').click();
-       return () => document.querySelectorAll('[data-testid="item"]').length >= 200;`,
+    add(
+      'Window to first interactive frame',
+      '1000 ms',
+      `${round(firstFrame)} ms`,
+      firstFrame <= 1000,
     );
-    results.push({
-      name: 'Opening a bot with 2,000 items (first page rendered)',
-      budget: '50 ms',
-      measured: `${round(openBot)} ms`,
-      withinBudget: openBot <= 50,
-    });
 
-    // Switch between the two conversations a few times (both already loaded after the first round).
-    const switches: number[] = [];
-    for (const target of ['short', 'long', 'short', 'long', 'short', 'long']) {
-      switches.push(
-        await timeToFrame(
-          page,
-          `const select = document.querySelector('[data-testid="conversation-select"]');
-           select.value = '${target}';
-           select.dispatchEvent(new Event('change', { bubbles: true }));
-           return () => document.querySelectorAll('[data-testid="item"]').length ${target === 'short' ? '=== 1' : '>= 200'};`,
-        ),
+    // The app opens the first bot by itself; let it settle.
+    await expect(page.getByTestId('bot-title')).toHaveText('Perf');
+    await expect(
+      page.locator('[data-conversation="long"][data-active="true"] [data-testid="transcript"]'),
+    ).toHaveAttribute('data-loading', 'false');
+    await page.waitForTimeout(800);
+
+    // First visit of a bot with a 2,000-item conversation. Kozmo fetches what a switch needs in
+    // idle time after start, so this is as fast as a later visit would be from the core.
+    const coldBot = await timeToFrame(page, `${clickBot('Second')} ${showing('long-b', 100)}`);
+    add('Switching bot, first visit (2,000 items)', '50 ms', `${round(coldBot)} ms`, coldBot <= 50);
+
+    // Warm switches back and forth: both conversations stay mounted, hidden.
+    const warmBots: number[] = [];
+    for (const [name, conversation] of [
+      ['Perf', 'long'],
+      ['Second', 'long-b'],
+      ['Third', 'small-c'],
+      ['Perf', 'long'],
+      ['Second', 'long-b'],
+      ['Perf', 'long'],
+    ] as const) {
+      warmBots.push(await timeToFrame(page, `${clickBot(name)} ${showing(conversation, 1)}`));
+    }
+    // Every switch counts, including the first visit of the small third bot.
+    const warmBot = Math.max(...warmBots);
+    add(
+      'Switching bot (worst of six switches between visited bots)',
+      '50 ms',
+      `${round(warmBot)} ms (all: ${warmBots.map(round).join(', ')})`,
+      warmBot <= 50,
+    );
+
+    // Conversation switches with Mod+] and Mod+[ (the first visit of "short" is cold).
+    const conversationSwitches: number[] = [];
+    for (const [key, code, target, min] of [
+      [']', 'BracketRight', 'short', 1],
+      ['[', 'BracketLeft', 'long', 100],
+      [']', 'BracketRight', 'short', 1],
+      ['[', 'BracketLeft', 'long', 100],
+      [']', 'BracketRight', 'short', 1],
+      ['[', 'BracketLeft', 'long', 100],
+    ] as const) {
+      conversationSwitches.push(
+        await timeToFrame(page, `${pressKey(key, code)} ${showing(target, min)}`),
       );
     }
-    const warmSwitch = Math.max(...switches.slice(2));
-    results.push({
-      name: 'Switching conversation (worst of warm switches)',
-      budget: '50 ms',
-      measured: `${round(warmSwitch)} ms (all: ${switches.map(round).join(', ')})`,
-      withinBudget: warmSwitch <= 50,
-    });
+    const firstConversation = conversationSwitches[0] ?? 0;
+    const warmConversation = Math.max(...conversationSwitches.slice(1));
+    add(
+      'Switching conversation, first visit',
+      '50 ms',
+      `${round(firstConversation)} ms`,
+      firstConversation <= 50,
+    );
+    add(
+      'Switching conversation (worst of warm switches)',
+      '50 ms',
+      `${round(warmConversation)} ms (all: ${conversationSwitches.map(round).join(', ')})`,
+      warmConversation <= 50,
+    );
 
-    // Scrolling the transcript to the top in steps, one per frame.
+    // Scrolling the transcript up in steps, one per frame; earlier pages load on the way.
     const scrollFrames = await frameIntervals(page, async () => {
       await page.evaluate(async () => {
-        const scroller = document.querySelector('[data-testid="transcript"]');
+        const scroller = document.querySelector(
+          '[data-conversation][data-active="true"] [data-testid="transcript"]',
+        );
         if (!scroller) return;
-        for (let i = 0; i < 120; i++) {
+        for (let i = 0; i < 150; i++) {
           scroller.scrollBy(0, -400);
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        for (let i = 0; i < 60; i++) {
+          scroller.scrollBy(0, 900);
           await new Promise((resolve) => requestAnimationFrame(resolve));
         }
       });
     });
     const scrollMax = Math.max(...scrollFrames);
-    results.push({
-      name: 'Scrolling the transcript',
-      budget: 'no frame over 32 ms',
-      measured: `max ${round(scrollMax)} ms, median ${round(median(scrollFrames))} ms over ${scrollFrames.length} frames`,
-      withinBudget: scrollMax <= 32,
+    add(
+      'Scrolling the transcript',
+      'no frame over 32 ms',
+      `max ${round(scrollMax)} ms, median ${round(median(scrollFrames))} ms over ${scrollFrames.length} frames`,
+      scrollMax <= 32,
+    );
+    // Back to the bottom.
+    await page.evaluate(() => {
+      const scroller = document.querySelector(
+        '[data-conversation][data-active="true"] [data-testid="transcript"]',
+      );
+      scroller?.scrollTo(0, 1e9);
     });
+    await page.waitForTimeout(300);
 
     // Typing in the composer.
     const keystrokes = await page.evaluate(async () => {
-      const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]');
+      const input = document.querySelector<HTMLTextAreaElement>(
+        '[data-conversation][data-active="true"] [data-testid="composer-input"]',
+      );
       if (!input) return { handling: [], toFrame: [] };
+      input.focus();
       const handling: number[] = [];
       const toFrame: number[] = [];
       // React only sees a change made through the prototype's setter (its value tracker).
       // eslint-disable-next-line @typescript-eslint/unbound-method -- called with the element as `this`.
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-      for (const char of 'performance budgets are tested') {
+      for (const char of 'performance budgets are tested on every change') {
         // Start right after a frame, as a real keystroke would land at a random point in one.
         await new Promise((resolve) => requestAnimationFrame(resolve));
         const start = performance.now();
@@ -281,30 +373,104 @@ test('performance budgets with a 2,000-item conversation', async () => {
       return { handling, toFrame };
     });
     const typingMax = Math.max(...keystrokes.handling);
-    results.push({
-      name: 'Typing in the composer (work per keystroke; time to next frame)',
-      budget: '16 ms',
-      measured: `work max ${round(typingMax)} ms, median ${round(median(keystrokes.handling))} ms; next frame max ${round(Math.max(...keystrokes.toFrame))} ms`,
-      withinBudget: typingMax <= 16,
-    });
+    add(
+      'Typing in the composer (work per keystroke; time to next frame)',
+      '16 ms',
+      `work max ${round(typingMax)} ms, median ${round(median(keystrokes.handling))} ms; next frame max ${round(Math.max(...keystrokes.toFrame))} ms`,
+      typingMax <= 16,
+    );
 
-    // Streaming a long reply into the 2,000-item conversation.
+    // Opening the command palette.
+    const palette = await timeToFrame(
+      page,
+      `${pressKey('k', 'KeyK')}
+       return () => !!document.querySelector('[data-testid="palette-input"]');`,
+    );
+    add('Opening the command palette', '50 ms', `${round(palette)} ms`, palette <= 50);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+
+    // Opening the computer panel (its code loads on first use; measured on the second opening),
+    // then resizing it.
+    await timeToFrame(
+      page,
+      `${pressKey('j', 'KeyJ')}
+       return () => !!document.querySelector('[role="tablist"][aria-label="Computer views"]');`,
+    );
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Control+j');
+    await page.waitForTimeout(300);
+    const panel = await timeToFrame(
+      page,
+      `${pressKey('j', 'KeyJ')}
+       return () => { const a = document.querySelector('aside[aria-label="Computer"]'); return !!a && !a.hidden; };`,
+    );
+    add('Opening the computer panel', '50 ms', `${round(panel)} ms`, panel <= 50);
+    const resizeFrames = await frameIntervals(page, async () => {
+      const handle = page.getByRole('separator', { name: 'Resize the computer panel' });
+      const box = await handle.boundingBox();
+      if (!box) return;
+      await page.mouse.move(box.x + box.width / 2, box.y + 200);
+      await page.mouse.down();
+      for (let i = 0; i < 40; i++) await page.mouse.move(box.x - i * 6, box.y + 200);
+      for (let i = 0; i < 40; i++) await page.mouse.move(box.x - 240 + i * 6, box.y + 200);
+      await page.mouse.up();
+    });
+    const resizeMax = Math.max(...resizeFrames);
+    add(
+      'Resizing the computer panel',
+      'no frame over 32 ms',
+      `max ${round(resizeMax)} ms, median ${round(median(resizeFrames))} ms over ${resizeFrames.length} frames`,
+      resizeMax <= 32,
+    );
+    await page.keyboard.press('Control+j');
+    await page.waitForTimeout(300);
+
+    // Streaming a long reply with code blocks into the 2,000-item conversation.
     const streamFrames = await frameIntervals(page, async () => {
-      await page.getByTestId('composer-input').fill('stream words=2000 delay=8 chunk=2');
-      await page.getByTestId('send').click();
-      await expect(page.getByTestId('turn-state')).toHaveAttribute('data-state', 'completed', {
+      const view = page.locator('[data-conversation="long"][data-active="true"]');
+      await view.getByTestId('composer-input').fill('stream words=2000 delay=8 chunk=2');
+      await view.getByTestId('send').click();
+      await expect(view.getByTestId('turn-state')).toHaveAttribute('data-state', 'completed', {
         timeout: 60_000,
       });
     });
     const streamMax = Math.max(...streamFrames);
     const streamMedian = median(streamFrames);
     const over32 = streamFrames.filter((f) => f > 32).length;
-    results.push({
-      name: 'Streaming a reply',
-      budget: 'no frame over 32 ms, median at display rate',
-      measured: `max ${round(streamMax)} ms, median ${round(streamMedian)} ms, ${over32} of ${streamFrames.length} frames over 32 ms`,
-      withinBudget: streamMax <= 32 && streamMedian <= 17.5,
+    add(
+      'Streaming a reply with code blocks',
+      'no frame over 32 ms, median at display rate',
+      `max ${round(streamMax)} ms, median ${round(streamMedian)} ms, ${over32} of ${streamFrames.length} frames over 32 ms`,
+      streamMax <= 32 && streamMedian <= 17.5,
+    );
+
+    // Memory over 200 bot switches.
+    const cdp = await page.context().newCDPSession(page);
+    const heap = async (): Promise<number> => {
+      await cdp.send('HeapProfiler.collectGarbage');
+      await cdp.send('HeapProfiler.collectGarbage');
+      const usage = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
+      return usage.usedSize;
+    };
+    const before = await heap();
+    await page.evaluate(async () => {
+      const bots = [...document.querySelectorAll<HTMLElement>('[data-testid="bot-item"]')];
+      for (let i = 0; i < 200; i++) {
+        bots[i % bots.length]?.click();
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
     });
+    await page.waitForTimeout(500);
+    const after = await heap();
+    const growthMb = (after - before) / (1024 * 1024);
+    add(
+      'Memory after 200 bot switches',
+      'under 8 MB growth',
+      `${round(before / 1048576)} MB before, ${round(after / 1048576)} MB after (${growthMb >= 0 ? '+' : ''}${round(growthMb)} MB)`,
+      growthMb < 8,
+    );
 
     await app.close();
   } finally {
