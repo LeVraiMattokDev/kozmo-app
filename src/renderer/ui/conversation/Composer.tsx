@@ -1,0 +1,418 @@
+import { ArrowUp, Clock3, Plug, RotateCw, Square, X } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type SyntheticEvent,
+} from 'react';
+import { apiLimits } from '../../../shared/api';
+import { KozmoError } from '../../../shared/errors';
+import { isTurnFinished, type TurnState } from '../../../shared/model';
+import { asUserError } from '../../lib/errors';
+import { cx, possessive } from '../../lib/format';
+import { useApi, useKozmo, useKozmoStore, type KozmoState } from '../../store/store';
+import { getDraft, setDraft, useUi, type QueuedMessage } from '../../store/ui';
+import { useActions } from '../actions';
+import { Button, IconButton, Spinner } from '../primitives/Button';
+import { Callout, StatusDot } from '../primitives/States';
+
+const stateLabel: Record<TurnState, string> = {
+  queued: 'Getting ready',
+  running: 'Working',
+  'waiting-approval': 'Waiting for you',
+  completed: '',
+  cancelled: 'Stopped',
+  failed: 'Did not finish',
+};
+
+type Block =
+  | { kind: 'none' }
+  | { kind: 'disconnected'; provider: string }
+  | { kind: 'checking'; provider: string }
+  | { kind: 'computer-busy'; label: string }
+  | { kind: 'computer-error'; message: string; computerId: string }
+  | { kind: 'archived' };
+
+/**
+ * The message box. Its text lives in local state, so typing never touches a store. While the
+ * bot works, Enter queues the message; it is sent when the turn ends.
+ *
+ * Without `conversationId` it starts a new conversation on the first send.
+ */
+export function Composer({
+  botId,
+  conversationId,
+  active,
+}: {
+  botId: string;
+  conversationId: string | null;
+  active: boolean;
+}) {
+  const api = useApi();
+  const store = useKozmoStore();
+  const actions = useActions();
+  const draftKey = conversationId ?? `new:${botId}`;
+  const [text, setText] = useState(() => getDraft(draftKey));
+  const [sending, setSending] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const toastError = useUi((s) => s.toastError);
+  const enqueue = useUi((s) => s.enqueue);
+
+  const botName = useKozmo((s) => s.bots[botId]?.name ?? 'the bot');
+  const turnState = useKozmo((s) =>
+    conversationId ? (s.latestTurn[conversationId]?.state ?? null) : null,
+  );
+  const busy = turnState !== null && !isTurnFinished(turnState);
+  const blockKey = useKozmo((s) => JSON.stringify(computeBlock(s, botId, conversationId)));
+  const block = useMemo(() => JSON.parse(blockKey) as Block, [blockKey]);
+
+  // Focus requests (Mod+L, new conversation) go to the visible composer.
+  const focusSerial = useUi((s) => s.composerFocus);
+  useEffect(() => {
+    if (active) inputRef.current?.focus();
+  }, [focusSerial, active]);
+
+  const onChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
+    setText(event.target.value);
+    setDraft(draftKey, event.target.value);
+  };
+
+  const clear = (): void => {
+    setText('');
+    setDraft(draftKey, '');
+  };
+
+  const canQueue = conversationId !== null && (busy || block.kind === 'computer-busy');
+  const blocked =
+    block.kind === 'disconnected' || block.kind === 'checking' || block.kind === 'archived';
+
+  const send = async (): Promise<void> => {
+    const message = text.trim();
+    if (!message || blocked || sending) return;
+    if (message.length > apiLimits.maxMessageChars) {
+      toastError({ code: 'VALIDATION', message: 'This message is too long to send.' });
+      return;
+    }
+    if (canQueue && conversationId) {
+      enqueue(conversationId, message);
+      clear();
+      return;
+    }
+    setSending(true);
+    try {
+      let target = conversationId;
+      if (target === null) {
+        const conversation = await api.invoke('conversations.create', { botId, title: null });
+        target = conversation.id;
+        setDraft(draftKey, '');
+        await store.getState().selectConversation(conversation.id);
+      }
+      await api.invoke('conversations.send', { conversationId: target, text: message });
+      clear();
+    } catch (error) {
+      if (error instanceof KozmoError && error.code === 'TURN_IN_PROGRESS' && conversationId) {
+        enqueue(conversationId, message);
+        clear();
+      } else {
+        toastError(asUserError(error));
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onSubmit = (event: SyntheticEvent): void => {
+    event.preventDefault();
+    void send();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void send();
+    } else if (event.key === 'Escape') {
+      inputRef.current?.blur();
+    }
+  };
+
+  if (block.kind === 'archived' && conversationId) {
+    return <ArchivedBar conversationId={conversationId} />;
+  }
+
+  const placeholder = busy ? `Add a message for when ${botName} is done` : `Message ${botName}`;
+  const sendLabel = canQueue ? `Send when ${botName} is ready` : 'Send';
+
+  return (
+    <div className="shrink-0 px-6 pb-4">
+      <div className="mx-auto w-full max-w-reading">
+        {conversationId ? <Queue conversationId={conversationId} botId={botId} /> : null}
+        {block.kind === 'disconnected' ? (
+          <Callout
+            tone="warning"
+            className="mb-2"
+            icon={<Plug size={16} className="text-warning" aria-hidden />}
+            title={`${block.provider} is not connected`}
+            action={
+              <Button size="sm" onClick={actions.openConnections}>
+                Connect
+              </Button>
+            }
+          >
+            Connect it so {botName} can answer. Your message is kept.
+          </Callout>
+        ) : block.kind === 'computer-error' ? (
+          <Callout
+            tone="danger"
+            className="mb-2"
+            title={`${possessive(botName)} computer has a problem`}
+            action={
+              <Button
+                size="sm"
+                icon={<RotateCw size={14} aria-hidden />}
+                onClick={() => void actions.startComputer(block.computerId)}
+              >
+                Try again
+              </Button>
+            }
+          >
+            {block.message}
+          </Callout>
+        ) : null}
+        <form
+          onSubmit={onSubmit}
+          className={cx(
+            'rounded-xl border bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow] duration-(--dur-fast)',
+            'border-line-strong focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-soft)]',
+          )}
+        >
+          <label htmlFor={`composer-${draftKey}`} className="sr-only">
+            Message {botName}
+          </label>
+          <textarea
+            id={`composer-${draftKey}`}
+            ref={inputRef}
+            data-testid="composer-input"
+            rows={1}
+            value={text}
+            onChange={onChange}
+            onKeyDown={onKeyDown}
+            placeholder={placeholder}
+            spellCheck
+            className="block max-h-[min(40vh,320px)] min-h-[48px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base text-fg [field-sizing:content] placeholder:text-fg-3 focus:outline-none focus-visible:outline-none"
+          />
+          <div className="flex items-center gap-2 px-2.5 pb-2.5">
+            <ComposerStatus turnState={turnState} block={block} conversationId={conversationId} />
+            <div className="ml-auto flex items-center gap-1.5">
+              {busy && conversationId ? (
+                <IconButton
+                  label={`Stop ${botName}`}
+                  shortcut="Mod+."
+                  data-testid="stop"
+                  onClick={actions.stop}
+                  className="border border-line-strong"
+                  tooltipSide="top"
+                >
+                  <Square size={12} fill="currentColor" aria-hidden />
+                </IconButton>
+              ) : null}
+              <IconButton
+                label={sendLabel}
+                type="submit"
+                data-testid="send"
+                disabled={!text.trim() || blocked}
+                pending={sending}
+                tooltipSide="top"
+                className={cx(
+                  text.trim() && !blocked
+                    ? '!bg-accent !text-accent-fg hover:!bg-accent-hover'
+                    : '!bg-hover !text-fg-3',
+                  'rounded-lg',
+                )}
+              >
+                {canQueue ? <Clock3 size={15} aria-hidden /> : <ArrowUp size={16} aria-hidden />}
+              </IconButton>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function computeBlock(s: KozmoState, botId: string, conversationId: string | null): Block {
+  const bot = s.bots[botId];
+  if (!bot) return { kind: 'none' };
+  if (conversationId && s.conversations[conversationId]?.archivedAt != null)
+    return { kind: 'archived' };
+  const provider = s.providers.find((p) => p.id === bot.providerId);
+  const connection = s.connections[bot.providerId];
+  if (connection?.state === 'checking')
+    return { kind: 'checking', provider: provider?.name ?? 'The agent' };
+  if (connection && connection.state !== 'connected')
+    return { kind: 'disconnected', provider: provider?.name ?? 'The agent' };
+  const computer = s.computers[bot.computerId];
+  if (computer?.state === 'creating')
+    return { kind: 'computer-busy', label: `${possessive(bot.name)} computer is being prepared` };
+  if (computer?.state === 'starting')
+    return { kind: 'computer-busy', label: `${possessive(bot.name)} computer is starting` };
+  if (computer?.state === 'error')
+    return {
+      kind: 'computer-error',
+      message: computer.error?.message ?? `${possessive(bot.name)} computer has a problem.`,
+      computerId: computer.id,
+    };
+  return { kind: 'none' };
+}
+
+function ComposerStatus({
+  turnState,
+  block,
+  conversationId,
+}: {
+  turnState: TurnState | null;
+  block: Block;
+  conversationId: string | null;
+}) {
+  const focusApproval = useUi((s) => s.focusApproval);
+  let content = null;
+  if (block.kind === 'checking') {
+    content = (
+      <span className="flex items-center gap-2 text-fg-2">
+        <Spinner size={12} /> Checking {block.provider}
+      </span>
+    );
+  } else if (block.kind === 'computer-busy' && !(turnState && !isTurnFinished(turnState))) {
+    content = (
+      <span className="flex items-center gap-2 text-fg-2">
+        <Spinner size={12} /> {block.label}
+      </span>
+    );
+  } else if (turnState === 'waiting-approval') {
+    content = (
+      <button
+        type="button"
+        onClick={focusApproval}
+        className="flex items-center gap-2 rounded-sm text-warning hover:underline"
+      >
+        <StatusDot tone="warning" pulse /> Waiting for you
+      </button>
+    );
+  } else if (turnState === 'running' || turnState === 'queued') {
+    content = (
+      <span className="flex items-center gap-2 text-fg-2">
+        <StatusDot tone="accent" pulse /> {stateLabel[turnState]}
+      </span>
+    );
+  } else if (turnState === 'cancelled' || turnState === 'failed') {
+    content = <span className="text-fg-3">{stateLabel[turnState]}</span>;
+  }
+  return (
+    <span
+      className="flex min-w-0 items-center pl-1.5 text-xs"
+      data-testid={conversationId ? 'turn-state' : undefined}
+      data-state={turnState ?? 'none'}
+      aria-live="polite"
+    >
+      {content}
+    </span>
+  );
+}
+
+/** Messages waiting to be sent, above the box. Sent one at a time as turns end. */
+function Queue({ conversationId, botId }: { conversationId: string; botId: string }) {
+  const queue = useUi((s) => s.queues[conversationId]);
+  const dequeue = useUi((s) => s.dequeue);
+  const toastError = useUi((s) => s.toastError);
+  const api = useApi();
+  const turnState = useKozmo((s) => s.latestTurn[conversationId]?.state ?? null);
+  const turnEndedAt = useKozmo((s) => s.latestTurn[conversationId]?.endedAt ?? null);
+  const computerBusy = useKozmo((s) => {
+    const bot = s.bots[botId];
+    const state = bot ? s.computers[bot.computerId]?.state : undefined;
+    return state === 'creating' || state === 'starting';
+  });
+  const busy = turnState !== null && !isTurnFinished(turnState);
+  const first = queue?.[0];
+  const paused =
+    first !== undefined &&
+    (turnState === 'cancelled' || turnState === 'failed') &&
+    turnEndedAt !== null &&
+    turnEndedAt >= first.queuedAt;
+  const sendingRef = useRef(false);
+
+  const sendNow = async (message: QueuedMessage): Promise<void> => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    dequeue(conversationId, message.id);
+    try {
+      await api.invoke('conversations.send', { conversationId, text: message.text });
+    } catch (error) {
+      toastError(asUserError(error), 'A queued message was not sent');
+    } finally {
+      sendingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!first || busy || computerBusy || paused) return;
+    void sendNow(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sendNow reads current values.
+  }, [first, busy, computerBusy, paused]);
+
+  if (!queue || queue.length === 0) return null;
+  return (
+    <ul aria-label="Queued messages" className="mb-2 flex flex-col gap-1">
+      {queue.map((message) => (
+        <li
+          key={message.id}
+          className="anim-slide-up flex items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 py-1 pr-1 pl-3 text-sm"
+        >
+          <Clock3 size={13} className="shrink-0 text-fg-3" aria-hidden />
+          <span className="min-w-0 flex-1 truncate text-fg-2">{message.text}</span>
+          {paused && message === first ? (
+            <Button size="xs" variant="ghost" onClick={() => void sendNow(message)}>
+              Send now
+            </Button>
+          ) : (
+            <span className="text-2xs text-fg-3">Queued</span>
+          )}
+          <IconButton
+            label="Remove from queue"
+            size="xs"
+            onClick={() => dequeue(conversationId, message.id)}
+          >
+            <X size={13} aria-hidden />
+          </IconButton>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ArchivedBar({ conversationId }: { conversationId: string }) {
+  const api = useApi();
+  const [pending, setPending] = useState(false);
+  const toastError = useUi((s) => s.toastError);
+  return (
+    <div className="shrink-0 px-6 pb-4">
+      <div className="mx-auto flex w-full max-w-reading items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-fg-2">
+        <span className="flex-1">This conversation is archived. Restore it to continue.</span>
+        <Button
+          size="sm"
+          pending={pending}
+          onClick={() => {
+            setPending(true);
+            api
+              .invoke('conversations.restore', { conversationId })
+              .catch((error: unknown) => toastError(asUserError(error)))
+              .finally(() => setPending(false));
+          }}
+        >
+          Restore
+        </Button>
+      </div>
+    </div>
+  );
+}
