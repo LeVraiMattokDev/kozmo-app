@@ -8,7 +8,11 @@ import {
 } from '../../../src/main/agents/transcript';
 import { needsApproval } from '../../../src/main/agents/permissions';
 import { quoteForCmd } from '../../../src/main/computers/process';
-import { contentSecurityPolicy, isSafeExternalUrl } from '../../../src/main/security';
+import {
+  contentSecurityPolicy,
+  isAllowedRendererRequest,
+  isSafeExternalUrl,
+} from '../../../src/main/security';
 import { isVisibleOnSomeDisplay } from '../../../src/main/window-state';
 
 describe('external links', () => {
@@ -31,6 +35,26 @@ describe('external links', () => {
     expect(production).toContain("script-src 'self';");
     expect(production).not.toContain('unsafe');
     expect(contentSecurityPolicy('http://localhost:5173')).toContain('ws://localhost:5173');
+  });
+});
+
+describe('what the interface may load', () => {
+  const rendererDir = '/opt/Kozmo/resources/app.asar/out/renderer';
+  it.each([
+    ['file:///opt/Kozmo/resources/app.asar/out/renderer/index.html', null, true],
+    ['file:///opt/Kozmo/resources/app.asar/out/renderer/assets/index-1.js', null, true],
+    ['file:///etc/hostname', null, false],
+    ['file:///home/ada/.config/Kozmo/computers/x/evil.js', null, false],
+    ['file:///opt/Kozmo/resources/app.asar/out/renderer/../../../secret', null, false],
+    ['file:///opt/Kozmo/resources/app.asar/out/renderer-evil/x.js', null, false],
+    ['data:image/png;base64,AAAA', null, true],
+    ['blob:file:///abc', null, true],
+    ['https://example.com/', null, false],
+    ['http://localhost:5173/src/main.tsx', 'http://localhost:5173', true],
+    ['ws://localhost:5173/', 'http://localhost:5173', true],
+    ['http://localhost:51730/', 'http://localhost:5173', false],
+  ])('%s', (url, devOrigin, allowed) => {
+    expect(isAllowedRendererRequest(url, rendererDir, devOrigin)).toBe(allowed);
   });
 });
 

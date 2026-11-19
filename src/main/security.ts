@@ -1,3 +1,35 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Whether the interface may load `url`: the app's own files (the folder the interface was built
+ * into, nothing else of this machine: Chromium lets a `file:` page read and run any `file:`
+ * URL), `data:` and `blob:` URLs, devtools, and the dev server in development.
+ */
+export function isAllowedRendererRequest(
+  url: string,
+  rendererDir: string,
+  devServerOrigin: string | null,
+): boolean {
+  if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('devtools:'))
+    return true;
+  if (devServerOrigin !== null) {
+    const ws = devServerOrigin.replace(/^http/, 'ws');
+    for (const origin of [devServerOrigin, ws]) {
+      if (url === origin || url.startsWith(`${origin}/`)) return true;
+    }
+  }
+  if (!url.startsWith('file:')) return false;
+  let file: string;
+  try {
+    file = path.resolve(fileURLToPath(url));
+  } catch {
+    return false;
+  }
+  const relative = path.relative(path.resolve(rendererDir), file);
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
 /** Schemes Kozmo opens in the system browser. Everything else is refused. */
 const SAFE_SCHEMES = new Set(['https:', 'http:', 'mailto:']);
 

@@ -42,7 +42,7 @@ renderer (sandboxed, no Node)  ──typed IPC──►  main process (the core)
                                                    └── connections (credentials in the OS keychain)
 ```
 
-- The renderer is untrusted. `contextIsolation` on, `sandbox` on, `nodeIntegration` off, a strict Content-Security-Policy, no remote content. It can only call the API in `src/shared/api.ts` through the preload bridge.
+- The renderer is untrusted. `contextIsolation` on, `sandbox` on, `nodeIntegration` off, a strict Content-Security-Policy, no remote content, and no file of this machine but the interface's own (Chromium lets a `file:` page read and run any `file:` URL, so the core refuses every other one). It can only call the API in `src/shared/api.ts` through the preload bridge.
 - The main process validates every IPC payload against the schema in `src/shared` before acting. It never trusts ids, paths or sizes from the renderer. Host paths never come from the renderer at all: folders are picked with a system dialog shown by the core, which hands the renderer an opaque folder token; uploads, downloads and shared folders open their dialogs in the core too.
 - Agent output is untrusted. Text, file names, tool titles, links and terminal bytes from a bot are rendered as data. Links open in the system browser after a scheme check (`https`, `http`, `mailto` only).
 - Secrets (tokens, API keys) are encrypted with Electron `safeStorage` and never sent to the renderer. The renderer only learns "connected" or "not connected".

@@ -21,7 +21,7 @@ import { checkEventPayload, dispatchCall, ipcChannels, type EventSink } from '..
 import type { WindowState } from '../shared/model';
 import type { AgentTimeouts } from './agents/manager';
 import { Core, type Platform } from './core';
-import { contentSecurityPolicy, isSafeExternalUrl } from './security';
+import { contentSecurityPolicy, isAllowedRendererRequest, isSafeExternalUrl } from './security';
 import { isVisibleOnSomeDisplay, loadWindowBounds, saveWindowBounds } from './window-state';
 
 // --- Paths and flags ---------------------------------------------------------------------------
@@ -32,6 +32,8 @@ if (userDataOverride) app.setPath('userData', path.resolve(userDataOverride));
 
 const devServerUrl = !app.isPackaged ? (process.env['ELECTRON_RENDERER_URL'] ?? null) : null;
 const devServerOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
+/** The folder the interface was built into: the only files of this machine it may load. */
+const rendererDir = path.join(import.meta.dirname, '../renderer');
 const isDevelopment = !app.isPackaged || process.env['KOZMO_ENABLE_FAKE_AGENT'] === '1';
 const userData = app.getPath('userData');
 const logDir = path.join(userData, 'logs');
@@ -212,18 +214,10 @@ function start(): void {
       callback(false),
     );
     defaultSession.setPermissionCheckHandler(() => false);
-    // No remote content: only the app's files, the dev server in development, and data/blob URLs.
+    // No remote content and no other file of this machine: only the interface's own files, the
+    // dev server in development, and data/blob URLs.
     defaultSession.webRequest.onBeforeRequest((details, callback) => {
-      const url = details.url;
-      const allowed =
-        url.startsWith('file:') ||
-        url.startsWith('data:') ||
-        url.startsWith('blob:') ||
-        url.startsWith('devtools:') ||
-        (devServerOrigin !== null &&
-          (url.startsWith(devServerOrigin) ||
-            url.startsWith(devServerOrigin.replace(/^http/, 'ws'))));
-      callback({ cancel: !allowed });
+      callback({ cancel: !isAllowedRendererRequest(details.url, rendererDir, devServerOrigin) });
     });
     defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
@@ -324,7 +318,7 @@ function start(): void {
     window.on('moved', remember);
 
     if (devServerUrl) void window.loadURL(devServerUrl);
-    else void window.loadFile(path.join(import.meta.dirname, '../renderer/index.html'));
+    else void window.loadFile(path.join(rendererDir, 'index.html'));
     return window;
   }
 }
