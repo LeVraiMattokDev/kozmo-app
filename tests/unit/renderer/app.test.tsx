@@ -64,7 +64,7 @@ describe('App on the mock API', () => {
   it('explains why a bot cannot answer when its agent is not connected', async () => {
     await renderApp();
     fireEvent.click((await screen.findAllByTestId('bot-item'))[2] as HTMLElement);
-    await screen.findByText('OpenCode is not connected');
+    await screen.findByText('Gemini CLI is not connected');
     const send = screen.getAllByTestId('send').find((b) => !b.closest('[inert]'));
     expect(send?.hasAttribute('disabled')).toBe(true);
   });

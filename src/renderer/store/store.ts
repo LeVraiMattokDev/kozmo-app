@@ -25,6 +25,7 @@ import {
   type Bot,
   type BotActivity,
   type Computer,
+  type ComputerProgress,
   type Connection,
   type Conversation,
   type EngineStatus,
@@ -76,6 +77,8 @@ export interface KozmoState {
   settings: Settings | null;
   firstRun: FirstRunState | null;
   engine: EngineStatus | null;
+  /** True once an engine was found in this session, so losing it can be told from never having one. */
+  engineSeen: boolean;
   providers: ProviderInfo[];
   connections: Record<string, Connection>;
   bots: Record<string, Bot>;
@@ -85,6 +88,12 @@ export interface KozmoState {
   customOrder: string[];
   activity: Record<string, BotActivity>;
   computers: Record<string, Computer>;
+  /**
+   * The latest preparation step of each computer being prepared, and every step seen in this
+   * preparation (to tell a first preparation, which downloads the tools, from a quick one).
+   * Removed when the preparation is done.
+   */
+  progress: Record<string, PreparationProgress>;
   conversations: Record<string, Conversation>;
   /** Active conversation ids per bot, most recently updated first. */
   conversationsByBot: Record<string, string[]>;
@@ -113,7 +122,8 @@ export interface KozmoActions {
   loadArchived: (botId: string) => Promise<void>;
   loadEarlier: (conversationId: string) => Promise<void>;
   reloadTranscript: (conversationId: string) => Promise<void>;
-  refreshEngine: () => Promise<void>;
+  /** Checks the engine again; `quiet` keeps the current status on screen while it looks. */
+  refreshEngine: (options?: { quiet?: boolean }) => Promise<void>;
   reorderBot: (botId: string, toIndex: number) => void;
   /** Runs an API call; on failure records `lastError` and resolves to `null`. */
   run: <T>(action: () => Promise<T>) => Promise<T | null>;
@@ -123,6 +133,43 @@ export interface KozmoActions {
 }
 
 export type KozmoStore = StoreApi<KozmoState & KozmoActions>;
+
+export interface PreparationProgress {
+  latest: ComputerProgress;
+  /** Steps seen so far in this preparation, in order. */
+  steps: ComputerProgress['step'][];
+  /** True when this preparation downloads the base system or installs the tools. */
+  downloads: boolean;
+}
+
+/** Folds one `computer.progress` event into what is known about the preparation. */
+export function applyProgress(
+  previous: PreparationProgress | undefined,
+  progress: ComputerProgress,
+): PreparationProgress | null {
+  if (progress.done) return null;
+  const steps = previous?.steps.includes(progress.step)
+    ? previous.steps
+    : [...(previous?.steps ?? []), progress.step];
+  const downloads =
+    (previous?.downloads ?? false) ||
+    progress.step === 'image' ||
+    (progress.step === 'tools' && progress.fraction !== null && progress.fraction < 1);
+  return { latest: progress, steps, downloads };
+}
+
+const checkingEngine: EngineStatus = {
+  state: 'checking',
+  name: null,
+  version: null,
+  endpoint: null,
+  installHint: null,
+  error: null,
+  kind: null,
+  rootless: null,
+  attempts: [],
+  checkedAt: null,
+};
 
 const emptyTranscript: Transcript = {
   itemIds: [],
@@ -142,6 +189,7 @@ function initialState(): KozmoState {
     settings: null,
     firstRun: null,
     engine: null,
+    engineSeen: false,
     providers: [],
     connections: {},
     bots: {},
@@ -149,6 +197,7 @@ function initialState(): KozmoState {
     customOrder: readPref('botOrder', [], isStringArray),
     activity: {},
     computers: {},
+    progress: {},
     conversations: {},
     conversationsByBot: {},
     conversationLists: {},
@@ -434,6 +483,9 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
       });
     };
 
+    const setEngine = (engine: EngineStatus): void =>
+      set((s) => ({ engine, engineSeen: s.engineSeen || engine.state === 'found' }));
+
     const handlers: { [E in keyof EventHandlers]: EventHandlers[E] } = {
       'item.upsert': ({ conversationId, changes }) => {
         const transcript = get().transcripts[conversationId];
@@ -549,12 +601,29 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
         refreshApprovals();
       },
       'computer.changed': ({ computer }) =>
-        set((s) => ({ computers: { ...s.computers, [computer.id]: computer } })),
+        set((s) => {
+          const computers = { ...s.computers, [computer.id]: computer };
+          // A preparation that ended without its last progress event (an error) is over.
+          const preparing = computer.state === 'creating' || computer.state === 'starting';
+          if (preparing || !(computer.id in s.progress)) return { computers };
+          const { [computer.id]: _over, ...progress } = s.progress;
+          return { computers, progress };
+        }),
       'computer.removed': ({ computerId }) =>
         set((s) => {
           const { [computerId]: _removed, ...computers } = s.computers;
-          return { computers };
+          const { [computerId]: _progress, ...progress } = s.progress;
+          return { computers, progress };
         }),
+      'computer.progress': ({ progress }) =>
+        set((s) => {
+          const next = applyProgress(s.progress[progress.computerId], progress);
+          if (next) return { progress: { ...s.progress, [progress.computerId]: next } };
+          if (!(progress.computerId in s.progress)) return {};
+          const { [progress.computerId]: _done, ...rest } = s.progress;
+          return { progress: rest };
+        }),
+      'engine.changed': ({ status }) => setEngine(status),
       'connection.changed': ({ connection }) =>
         set((s) => ({ connections: { ...s.connections, [connection.providerId]: connection } })),
       'settings.changed': ({ settings }) => set({ settings }),
@@ -747,32 +816,15 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
 
       reloadTranscript: (conversationId) => loadTranscript(conversationId),
 
-      async refreshEngine() {
-        set((s) => ({
-          engine: s.engine
-            ? { ...s.engine, state: 'checking' }
-            : {
-                state: 'checking',
-                name: null,
-                version: null,
-                endpoint: null,
-                installHint: null,
-                error: null,
-              },
-        }));
+      async refreshEngine(options) {
+        if (!options?.quiet)
+          set((s) => ({
+            engine: s.engine ? { ...s.engine, state: 'checking' } : checkingEngine,
+          }));
         try {
-          set({ engine: await api.invoke('computers.engine', {}) });
+          setEngine(await api.invoke('computers.engine', {}));
         } catch (error) {
-          set({
-            engine: {
-              state: 'error',
-              name: null,
-              version: null,
-              endpoint: null,
-              installHint: null,
-              error: toUserError(error),
-            },
-          });
+          setEngine({ ...checkingEngine, state: 'error', error: toUserError(error) });
         }
       },
 
@@ -806,6 +858,8 @@ type EventHandlers = {
       | 'bot.activity'
       | 'computer.changed'
       | 'computer.removed'
+      | 'computer.progress'
+      | 'engine.changed'
       | 'connection.changed'
       | 'settings.changed'
       | 'firstRun.changed'

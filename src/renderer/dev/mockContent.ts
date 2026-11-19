@@ -4,95 +4,374 @@
  */
 import type { Diff, PlanEntry, ProviderInfo, ToolCallItem } from '../../shared/model';
 
+/**
+ * The providers as the core describes them (`providers.list`), mirrored from the manifests:
+ * Claude Code is not installed on this machine, OpenCode is, so both local states show.
+ */
 export const mockProviders: ProviderInfo[] = [
   {
-    id: 'claude-code',
+    id: 'claude',
     name: 'Claude Code',
-    description: 'Anthropic’s coding agent. Works with a Claude subscription or an API key.',
+    description:
+      'Anthropic’s coding agent. Works with a Claude subscription or an Anthropic API key.',
     homepage: 'https://www.anthropic.com/claude-code',
     computerKinds: ['container', 'local'],
-    signInMethods: ['subscription', 'api-key'],
+    signInMethods: ['subscription', 'api-key', 'local-login'],
     apiKeyLabel: 'Anthropic API key',
-    apiKeyHelpUrl: 'https://console.anthropic.com/',
+    apiKeyHelpUrl: 'https://console.anthropic.com/settings/keys',
     models: [
-      { id: 'opus', label: 'Opus', description: 'Most capable, for hard problems.' },
-      { id: 'sonnet', label: 'Sonnet', description: 'Fast and capable.' },
-      { id: 'haiku', label: 'Haiku', description: 'Quickest, for small tasks.' },
+      {
+        id: 'default',
+        label: 'Default',
+        description: 'Claude Code’s recommended model.',
+      },
+      {
+        id: 'opus',
+        label: 'Opus',
+        description: null,
+      },
+      {
+        id: 'fable',
+        label: 'Fable',
+        description: null,
+      },
+      {
+        id: 'sonnet',
+        label: 'Sonnet',
+        description: null,
+      },
+      {
+        id: 'haiku',
+        label: 'Haiku',
+        description: null,
+      },
     ],
-    defaultModel: 'sonnet',
+    defaultModel: null,
     needsAgentCommand: false,
     available: true,
     unavailableReason: null,
+    autonomyLevels: {
+      container: ['ask', 'auto-edit', 'full'],
+      local: ['ask', 'auto-edit', 'full'],
+    },
+    connectionMethods: [
+      {
+        method: 'subscription',
+        label: 'Claude subscription',
+        instructions:
+          'Open the link, sign in to Claude and approve, then paste the code shown into the terminal. Claude Code then prints a token valid for one year, which Kozmo keeps in your system keychain.',
+        unlocks: 'Claude Pro, Max, Team and Enterprise',
+        computerKinds: ['container', 'local'],
+        acceptsPastedToken: true,
+      },
+      {
+        method: 'api-key',
+        label: 'Anthropic API key',
+        instructions:
+          'Create a key at https://console.anthropic.com/settings/keys and paste it here.',
+        unlocks: null,
+        computerKinds: ['container', 'local'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'local-login',
+        label: 'Already signed in on this machine',
+        instructions:
+          'Kozmo uses the sign-in of Claude Code on this machine, for bots with a local computer.',
+        unlocks: null,
+        computerKinds: ['local'],
+        acceptsPastedToken: false,
+      },
+    ],
+    local: {
+      found: false,
+      programs: ['claude-agent-acp'],
+      installHint:
+        'Install Claude Code’s ACP adapter: npm install -g @agentclientprotocol/claude-agent-acp',
+    },
+    worksWithoutSignIn: false,
+    verifiedVersion: '0.109.0 (Claude Code 2.1.328)',
   },
   {
     id: 'codex',
     name: 'Codex',
-    description: 'OpenAI’s coding agent. Works with a ChatGPT plan or an API key.',
-    homepage: 'https://openai.com/codex',
+    description: 'OpenAI’s coding agent. Works with a ChatGPT plan or an OpenAI API key.',
+    homepage: 'https://developers.openai.com/codex',
     computerKinds: ['container', 'local'],
-    signInMethods: ['subscription', 'api-key'],
+    signInMethods: ['subscription', 'api-key', 'local-login'],
     apiKeyLabel: 'OpenAI API key',
     apiKeyHelpUrl: 'https://platform.openai.com/api-keys',
     models: [
-      { id: 'gpt-5-codex', label: 'GPT-5 Codex', description: 'Tuned for agentic coding.' },
-      { id: 'gpt-5', label: 'GPT-5', description: null },
+      {
+        id: 'gpt-6.2-sol',
+        label: 'GPT-6.2 Sol',
+        description: null,
+      },
+      {
+        id: 'gpt-6.2-astra',
+        label: 'GPT-6.2 Astra',
+        description: null,
+      },
+      {
+        id: 'gpt-6.1-terra',
+        label: 'GPT-6.1 Terra',
+        description: null,
+      },
+      {
+        id: 'gpt-6-luna',
+        label: 'GPT-6 Luna',
+        description: null,
+      },
+      {
+        id: 'gpt-5.5',
+        label: 'GPT-5.5',
+        description: null,
+      },
     ],
-    defaultModel: 'gpt-5-codex',
+    defaultModel: null,
     needsAgentCommand: false,
     available: true,
     unavailableReason: null,
+    autonomyLevels: {
+      container: ['full'],
+      local: ['ask', 'auto-edit', 'full'],
+    },
+    connectionMethods: [
+      {
+        method: 'subscription',
+        label: 'ChatGPT plan',
+        instructions:
+          'Open the link, sign in to ChatGPT and enter the code shown. Device sign-in must be allowed in your ChatGPT security settings (or by your workspace admin).',
+        unlocks: 'ChatGPT Plus, Pro, Business, Edu and Enterprise',
+        computerKinds: ['container'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'api-key',
+        label: 'OpenAI API key',
+        instructions: 'Create a key at https://platform.openai.com/api-keys and paste it here.',
+        unlocks: null,
+        computerKinds: ['container', 'local'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'local-login',
+        label: 'Already signed in on this machine',
+        instructions:
+          'Kozmo uses the sign-in of Codex on this machine, for bots with a local computer.',
+        unlocks: null,
+        computerKinds: ['local'],
+        acceptsPastedToken: false,
+      },
+    ],
+    local: {
+      found: false,
+      programs: ['codex-acp'],
+      installHint: 'Install Codex’s ACP adapter: npm install -g @agentclientprotocol/codex-acp',
+    },
+    worksWithoutSignIn: false,
+    verifiedVersion: '2.8.0 (Codex 0.170.0)',
   },
   {
     id: 'opencode',
     name: 'OpenCode',
-    description: 'An open-source agent that works with many model providers.',
+    description:
+      'An open-source coding agent for many model providers. Free models work without an account.',
     homepage: 'https://opencode.ai',
-    computerKinds: ['container'],
-    signInMethods: ['subscription'],
-    apiKeyLabel: null,
+    computerKinds: ['container', 'local'],
+    signInMethods: ['subscription', 'api-key', 'local-login'],
+    apiKeyLabel: 'Anthropic, OpenAI, OpenRouter or Gemini API key',
     apiKeyHelpUrl: null,
-    models: [],
+    models: [
+      {
+        id: 'opencode/big-pickle',
+        label: 'Big Pickle (free)',
+        description: 'OpenCode’s free model.',
+      },
+    ],
     defaultModel: null,
     needsAgentCommand: false,
     available: true,
     unavailableReason: null,
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini CLI',
-    description: 'Google’s agent for the terminal.',
-    homepage: 'https://github.com/google-gemini/gemini-cli',
-    computerKinds: ['container', 'local'],
-    signInMethods: ['subscription', 'api-key'],
-    apiKeyLabel: 'Gemini API key',
-    apiKeyHelpUrl: null,
-    models: [],
-    defaultModel: null,
-    needsAgentCommand: false,
-    available: false,
-    unavailableReason: 'Kozmo cannot run Gemini CLI in this version yet.',
+    autonomyLevels: {
+      container: ['ask', 'auto-edit', 'full'],
+      local: ['ask', 'auto-edit', 'full'],
+    },
+    connectionMethods: [
+      {
+        method: 'subscription',
+        label: 'ChatGPT, GitHub Copilot or OpenCode Zen',
+        instructions:
+          'Pick a provider with the arrow keys, then follow the steps: for ChatGPT choose the headless option, open the link and enter the code.',
+        unlocks: 'ChatGPT Plus and Pro, GitHub Copilot, OpenCode Zen (not a Claude subscription)',
+        computerKinds: ['container'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'api-key',
+        label: 'Anthropic, OpenAI, OpenRouter or Gemini API key',
+        instructions: 'Paste the key here.',
+        unlocks: null,
+        computerKinds: ['container', 'local'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'local-login',
+        label: 'Already signed in on this machine',
+        instructions:
+          'Kozmo uses the sign-in of OpenCode on this machine, for bots with a local computer.',
+        unlocks: null,
+        computerKinds: ['local'],
+        acceptsPastedToken: false,
+      },
+    ],
+    local: {
+      found: true,
+      programs: ['opencode'],
+      installHint: null,
+    },
+    worksWithoutSignIn: true,
+    verifiedVersion: '1.19.6',
   },
   {
     id: 'pi',
     name: 'Pi',
-    description: 'A small, fast coding agent. Works with an API key.',
-    homepage: null,
-    computerKinds: ['container'],
-    signInMethods: ['api-key'],
-    apiKeyLabel: 'Provider API key',
+    description:
+      'A minimal coding agent for many model providers, including a Claude subscription. Always works with full autonomy.',
+    homepage: 'https://github.com/earendil-works/pi',
+    computerKinds: ['container', 'local'],
+    signInMethods: ['subscription', 'api-key', 'local-login'],
+    apiKeyLabel: 'Anthropic, OpenAI, OpenRouter or Gemini API key',
     apiKeyHelpUrl: null,
     models: [],
     defaultModel: null,
     needsAgentCommand: false,
     available: true,
     unavailableReason: null,
+    autonomyLevels: {
+      container: ['full'],
+      local: ['full'],
+    },
+    connectionMethods: [
+      {
+        method: 'subscription',
+        label: 'Claude subscription, ChatGPT plan or GitHub Copilot',
+        instructions:
+          'Choose an account, open the link it shows, sign in, then paste the code or enter it on the page.',
+        unlocks: 'Claude Pro and Max, ChatGPT Plus and Pro, GitHub Copilot',
+        computerKinds: ['container'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'api-key',
+        label: 'Anthropic, OpenAI, OpenRouter or Gemini API key',
+        instructions: 'Paste the key here.',
+        unlocks: null,
+        computerKinds: ['container', 'local'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'local-login',
+        label: 'Already signed in on this machine',
+        instructions:
+          'Kozmo uses the sign-in of Pi on this machine, for bots with a local computer.',
+        unlocks: null,
+        computerKinds: ['local'],
+        acceptsPastedToken: false,
+      },
+    ],
+    local: {
+      found: false,
+      programs: ['pi-acp', 'pi'],
+      installHint:
+        'Install Pi and its ACP adapter: npm install -g @earendil-works/pi-coding-agent pi-acp',
+    },
+    worksWithoutSignIn: false,
+    verifiedVersion: '0.0.34 (Pi 1.5.2)',
+  },
+  {
+    id: 'gemini',
+    name: 'Gemini CLI',
+    description:
+      'Google’s coding agent. Works with a Google account (Google AI Pro or Ultra) or a Gemini API key.',
+    homepage: 'https://github.com/google-gemini/gemini-cli',
+    computerKinds: ['container', 'local'],
+    signInMethods: ['subscription', 'api-key', 'local-login'],
+    apiKeyLabel: 'Gemini API key',
+    apiKeyHelpUrl: 'https://aistudio.google.com/apikey',
+    models: [
+      {
+        id: 'auto',
+        label: 'Auto',
+        description: 'Gemini CLI picks the model for each task.',
+      },
+      {
+        id: 'gemini-3.1-pro-preview',
+        label: 'Gemini 3.1 Pro (preview)',
+        description: null,
+      },
+      {
+        id: 'gemini-3-flash-preview',
+        label: 'Gemini 3 Flash (preview)',
+        description: null,
+      },
+      {
+        id: 'gemini-2.5-pro',
+        label: 'Gemini 2.5 Pro',
+        description: null,
+      },
+    ],
+    defaultModel: null,
+    needsAgentCommand: false,
+    available: true,
+    unavailableReason: null,
+    autonomyLevels: {
+      container: ['ask', 'auto-edit', 'full'],
+      local: ['ask', 'auto-edit', 'full'],
+    },
+    connectionMethods: [
+      {
+        method: 'subscription',
+        label: 'Google account',
+        instructions:
+          'Choose “Sign in with Google”, open the link, sign in and paste the authorization code into the terminal. Kozmo closes Gemini once you are signed in.',
+        unlocks: 'Google AI Pro and Ultra, Gemini Code Assist',
+        computerKinds: ['container'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'api-key',
+        label: 'Gemini API key',
+        instructions: 'Create a key at https://aistudio.google.com/apikey and paste it here.',
+        unlocks: null,
+        computerKinds: ['container', 'local'],
+        acceptsPastedToken: false,
+      },
+      {
+        method: 'local-login',
+        label: 'Already signed in on this machine',
+        instructions:
+          'Kozmo uses the sign-in of Gemini CLI on this machine, for bots with a local computer.',
+        unlocks: null,
+        computerKinds: ['local'],
+        acceptsPastedToken: false,
+      },
+    ],
+    local: {
+      found: false,
+      programs: ['gemini'],
+      installHint: 'Install Gemini CLI: npm install -g @google/gemini-cli',
+    },
+    worksWithoutSignIn: false,
+    verifiedVersion: '0.69.0',
   },
   {
     id: 'custom',
     name: 'Custom agent',
-    description: 'Any program that speaks the Agent Client Protocol.',
+    description:
+      'Any program that speaks the Agent Client Protocol. You give the command that starts it.',
     homepage: 'https://agentclientprotocol.com',
-    computerKinds: ['container', 'local'],
+    computerKinds: ['local', 'container'],
     signInMethods: ['local-login'],
     apiKeyLabel: null,
     apiKeyHelpUrl: null,
@@ -101,6 +380,14 @@ export const mockProviders: ProviderInfo[] = [
     needsAgentCommand: true,
     available: true,
     unavailableReason: null,
+    autonomyLevels: {
+      container: ['ask', 'auto-edit', 'full'],
+      local: ['ask', 'auto-edit', 'full'],
+    },
+    connectionMethods: [],
+    local: null,
+    worksWithoutSignIn: true,
+    verifiedVersion: null,
   },
 ];
 

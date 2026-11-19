@@ -35,6 +35,7 @@ import {
   type BotActivity,
   type BotMessageItem,
   type Computer,
+  type ComputerProgress,
   type Connection,
   type Conversation,
   type EngineStatus,
@@ -72,8 +73,8 @@ export interface MockApiOptions {
   chunkDelayMs?: number;
   /** Start with the scripted team (default) or empty. */
   seed?: boolean;
-  /** What the container engine check finds. */
-  engine?: 'found' | 'missing' | 'error';
+  /** What the container engine check finds (see `MockEngine`). */
+  engine?: MockEngine;
   /** Start with one bot already streaming a reply. */
   live?: boolean;
   /** Logs failed listeners; defaults to `console.error`. */
@@ -86,10 +87,133 @@ export function mockOptionsFromSearch(search: string): MockApiOptions {
   const delay = Number(params.get('delay'));
   return {
     seed: params.get('seed') !== 'empty',
-    ...(engine === 'missing' || engine === 'error' ? { engine } : {}),
+    ...(isMockEngine(engine) ? { engine } : {}),
     live: params.get('live') === '1',
     ...(Number.isFinite(delay) && delay > 0 ? { chunkDelayMs: delay } : {}),
   };
+}
+
+/**
+ * Engine situations the mock can show:
+ * - `found`: rootful Docker Engine; `podman`: rootless Podman;
+ * - `missing`: nothing anywhere, with every place Kozmo looked;
+ * - `error` (or `denied`): a Docker socket this user may not use;
+ * - `flaky`: Docker that stops and comes back every few seconds, to see live changes.
+ */
+export type MockEngine = 'found' | 'podman' | 'missing' | 'error' | 'denied' | 'flaky';
+const mockEngines: readonly MockEngine[] = [
+  'found',
+  'podman',
+  'missing',
+  'error',
+  'denied',
+  'flaky',
+];
+function isMockEngine(value: string | null): value is MockEngine {
+  return mockEngines.some((e) => e === value);
+}
+
+const linuxAttempts = (
+  found: 'docker' | 'podman' | 'none' | 'denied',
+): EngineStatus['attempts'] => [
+  {
+    label: 'Docker Engine',
+    endpoint: '/var/run/docker.sock',
+    outcome: found === 'docker' ? 'found' : found === 'denied' ? 'denied' : 'absent',
+  },
+  { label: 'Docker rootless', endpoint: '/run/user/1000/docker.sock', outcome: 'absent' },
+  {
+    label: 'Podman',
+    endpoint: '/run/user/1000/podman/podman.sock',
+    outcome: found === 'podman' ? 'found' : found === 'none' ? 'refused' : 'absent',
+  },
+  { label: 'Podman (system)', endpoint: '/run/podman/podman.sock', outcome: 'absent' },
+  { label: 'Docker Desktop', endpoint: '/home/you/.docker/desktop/docker.sock', outcome: 'absent' },
+];
+
+/** What `computer/bootstrap.sh` installs into the tools volume, in order. */
+const mockToolSteps = [
+  'Node.js 24.22.3',
+  'tini 0.19.0',
+  'ripgrep 14.1.1',
+  'jq 1.8.1',
+  'fd 10.2.0',
+  'Claude Code',
+  'Codex',
+  'OpenCode',
+  'Pi',
+  'Gemini CLI',
+  'Linking the tools',
+];
+
+const linuxInstallHint =
+  'Install Docker Engine (docs.docker.com/engine/install) or Podman (podman.io), then start it. For Podman, also run: systemctl --user enable --now podman.socket';
+
+/** The status the real core reports in each situation (`EngineService`). */
+export function mockEngine(kind: MockEngine, now = Date.now()): EngineStatus {
+  switch (kind) {
+    case 'podman':
+      return {
+        state: 'found',
+        name: 'Podman',
+        version: '5.4.2',
+        endpoint: '/run/user/1000/podman/podman.sock',
+        installHint: null,
+        error: null,
+        kind: 'podman',
+        rootless: true,
+        attempts: linuxAttempts('podman'),
+        checkedAt: now,
+      };
+    case 'missing':
+      return {
+        state: 'missing',
+        name: null,
+        version: null,
+        endpoint: null,
+        installHint: linuxInstallHint,
+        error: {
+          code: 'ENGINE_MISSING',
+          message: new KozmoError('ENGINE_MISSING').message,
+        },
+        kind: null,
+        rootless: null,
+        attempts: linuxAttempts('none'),
+        checkedAt: now,
+      };
+    case 'error':
+    case 'denied':
+      return {
+        state: 'error',
+        name: null,
+        version: null,
+        endpoint: null,
+        installHint: linuxInstallHint,
+        error: {
+          code: 'ENGINE_MISSING',
+          message:
+            'A container engine was found at /var/run/docker.sock, but this user may not use it. Add yourself to the "docker" group (sudo usermod -aG docker $USER, then sign out and in again), or use rootless Podman.',
+        },
+        kind: null,
+        rootless: null,
+        attempts: linuxAttempts('denied'),
+        checkedAt: now,
+      };
+    case 'found':
+    case 'flaky':
+      return {
+        state: 'found',
+        name: 'Docker Engine',
+        version: '26.1.5',
+        endpoint: '/var/run/docker.sock',
+        installHint: null,
+        error: null,
+        kind: 'docker',
+        rootless: false,
+        attempts: linuxAttempts('docker'),
+        checkedAt: now,
+      };
+  }
 }
 
 let idCounter = 0;
@@ -145,36 +269,8 @@ export class MockBackend {
 
   constructor(options: MockApiOptions) {
     this.delay = options.chunkDelayMs ?? 24;
-    this.engine =
-      options.engine === 'missing'
-        ? {
-            state: 'missing',
-            name: null,
-            version: null,
-            endpoint: null,
-            installHint: null,
-            error: null,
-          }
-        : options.engine === 'error'
-          ? {
-              state: 'error',
-              name: 'Docker Engine',
-              version: null,
-              endpoint: 'unix:///var/run/docker.sock',
-              installHint: null,
-              error: {
-                code: 'ENGINE_MISSING',
-                message: 'Docker is installed but not running. Start it, then check again.',
-              },
-            }
-          : {
-              state: 'found',
-              name: 'Podman',
-              version: '5.6.2',
-              endpoint: 'unix:///run/user/1000/podman/podman.sock',
-              installHint: null,
-              error: null,
-            };
+    this.engine = mockEngine(options.engine ?? 'found');
+    if (options.engine === 'flaky') this.#flakyEngine();
     for (const provider of mockProviders) {
       this.connections.set(provider.id, {
         providerId: provider.id,
@@ -183,6 +279,8 @@ export class MockBackend {
         detail: null,
         error: null,
         checkedAt: null,
+        verified: false,
+        verifiedAt: null,
       });
     }
     this.connections.set('custom', {
@@ -192,6 +290,8 @@ export class MockBackend {
       detail: null,
       error: null,
       checkedAt: null,
+      verified: false,
+      verifiedAt: null,
     });
     if (options.seed ?? true) {
       this.#seed();
@@ -203,33 +303,79 @@ export class MockBackend {
     for (const listener of this.listeners) listener(name, payload);
   }
 
+  /** Changes what the engine check finds and tells the interface, like the core's watcher. */
+  setEngine(status: EngineStatus): void {
+    this.engine = status;
+    this.emit('engine.changed', { status });
+  }
+
+  /** Docker goes away after a while and comes back a little later, again and again. */
+  #flakyEngine(): void {
+    const stop = (): void => {
+      // What the core reports when the socket stops answering: nothing usable found.
+      this.setEngine({
+        ...mockEngine('missing'),
+        attempts: linuxAttempts('none').map((a) =>
+          a.label === 'Docker Engine' ? { ...a, outcome: 'refused' as const } : a,
+        ),
+      });
+      for (const computer of this.computers.values())
+        if (computer.kind === 'container' && computer.state === 'running')
+          this.setComputer({ ...computer, state: 'stopped' });
+      setTimeout(back, 6000);
+    };
+    const back = (): void => {
+      this.setEngine(mockEngine('found'));
+      setTimeout(stop, 9000);
+    };
+    setTimeout(stop, 9000);
+  }
+
   // --- Seed ------------------------------------------------------------------------------------
 
   #seed(): void {
     const now = Date.now();
     this.firstRun = { completed: true, steps: { engine: 'done', connection: 'done', bot: 'done' } };
-    this.connections.set('claude-code', {
-      providerId: 'claude-code',
+    // Every connection state: verified, signed in but not verified yet, and expired.
+    this.connections.set('claude', {
+      providerId: 'claude',
       state: 'connected',
       method: 'subscription',
-      detail: 'you@example.com',
+      detail: null,
       error: null,
       checkedAt: now - 2 * HOUR,
+      verified: true,
+      verifiedAt: now - 2 * HOUR,
     });
-    this.connections.set('opencode', {
-      providerId: 'opencode',
+    this.connections.set('codex', {
+      providerId: 'codex',
+      state: 'connected',
+      method: 'api-key',
+      detail: null,
+      error: null,
+      checkedAt: now - 20 * MINUTE,
+      verified: false,
+      verifiedAt: null,
+    });
+    this.connections.set('gemini', {
+      providerId: 'gemini',
       state: 'error',
       method: 'subscription',
       detail: null,
-      error: { code: 'NOT_SIGNED_IN', message: 'The saved sign-in has expired. Sign in again.' },
+      error: {
+        code: 'NOT_SIGNED_IN',
+        message: 'The saved Google sign-in no longer works. Sign in again.',
+      },
       checkedAt: now - 20 * MINUTE,
+      verified: false,
+      verifiedAt: null,
     });
 
     const ada = this.createBot({
       name: 'Ada',
       role: 'Researcher',
       instructions: 'Find sources, compare them, and summarise what matters in plain words.',
-      providerId: 'claude-code',
+      providerId: 'claude',
       kind: 'container',
       avatar: { body: 'round', face: 'curious', palette: 'ocean', accessory: 'glasses' },
       state: 'running',
@@ -239,7 +385,7 @@ export class MockBackend {
       name: 'Linus',
       role: 'Engineer',
       instructions: 'Keep the build green. Small, careful changes with tests.',
-      providerId: 'claude-code',
+      providerId: 'claude',
       kind: 'local',
       avatar: { body: 'square', face: 'focus', palette: 'moss', accessory: 'headset' },
       state: 'running',
@@ -249,7 +395,7 @@ export class MockBackend {
       name: 'Grace',
       role: 'Writer',
       instructions: 'Write launch notes and help pages in a warm, plain voice.',
-      providerId: 'opencode',
+      providerId: 'gemini',
       kind: 'container',
       avatar: { body: 'tall', face: 'cheeky', palette: 'rose', accessory: 'bow' },
       state: 'stopped',
@@ -269,7 +415,7 @@ export class MockBackend {
       name: 'Otto',
       role: 'Designer',
       instructions: 'Turn rough ideas into clean mock-ups.',
-      providerId: 'claude-code',
+      providerId: 'claude',
       kind: 'container',
       avatar: { body: 'blob', face: 'sleepy', palette: 'iris', accessory: 'antenna' },
       state: 'creating',
@@ -510,7 +656,7 @@ export class MockBackend {
       this.seedLongConversation(linus.id, now - 6 * DAY);
     }
 
-    // Grace: blocked by her connection; a plan in progress from earlier.
+    // Grace: blocked by her connection.
     {
       const c = this.createConversation(grace.id, 'Launch announcement draft', now - 1 * DAY);
       const t = this.seedTurn(c.id, now - 1 * DAY, null);
@@ -522,7 +668,7 @@ export class MockBackend {
         type: 'notice',
         level: 'error',
         code: 'NOT_SIGNED_IN',
-        message: 'OpenCode is not signed in any more, so Grace could not start.',
+        message: 'Gemini CLI is not signed in any more, so Grace could not start.',
       });
       const turns = this.turns.get(c.id) ?? [];
       this.turns.set(
@@ -533,7 +679,7 @@ export class MockBackend {
                 ...x,
                 state: 'failed' as const,
                 stopReason: 'error' as const,
-                error: { code: 'NOT_SIGNED_IN' as const, message: 'OpenCode is not signed in.' },
+                error: { code: 'NOT_SIGNED_IN' as const, message: 'Gemini CLI is not signed in.' },
               }
             : x,
         ),
@@ -788,6 +934,91 @@ export class MockBackend {
     return computer;
   }
 
+  /** True once the shared tools were installed (the first computer downloads them). */
+  toolsReady = false;
+  readonly #preparing = new Map<string, Promise<boolean>>();
+
+  /**
+   * Prepares and starts a computer the way the core does, with the same `computer.progress`
+   * steps and wording: the first container computer downloads the base system and installs the
+   * tools (about 1.5 GB, once); later ones only create their container. Resolves false when
+   * `alive` turns false (the turn was stopped) or the computer was removed.
+   */
+  prepare(computerId: string, alive: () => boolean = () => true, start = true): Promise<boolean> {
+    const existing = this.#preparing.get(computerId);
+    if (existing) return existing;
+    const promise = this.#prepare(computerId, alive, start).finally(() =>
+      this.#preparing.delete(computerId),
+    );
+    this.#preparing.set(computerId, promise);
+    return promise;
+  }
+
+  async #prepare(computerId: string, alive: () => boolean, start: boolean): Promise<boolean> {
+    const pause = (ms: number): Promise<boolean> =>
+      new Promise((resolve) =>
+        setTimeout(() => resolve(alive() && this.computers.has(computerId)), ms),
+      );
+    const progress = (
+      step: ComputerProgress['step'],
+      label: string,
+      fraction: number | null,
+      done = false,
+    ): void =>
+      this.emit('computer.progress', { progress: { computerId, step, label, fraction, done } });
+    const unit = Math.max(1, this.delay);
+    const computer = this.computer(computerId);
+    if (computer.kind === 'local') {
+      this.setComputer({ ...computer, state: 'running', error: null });
+      return true;
+    }
+    if (computer.state === 'missing' || computer.state === 'creating') {
+      this.setComputer({ ...computer, state: 'creating', error: null });
+      progress('engine', `Using ${this.engine.name ?? 'the container engine'}`, null);
+      if (!(await pause(unit * 8))) return false;
+      if (!this.toolsReady) {
+        for (let i = 0; i <= 10; i++) {
+          progress('image', 'Downloading the computer’s base system', i / 10);
+          if (!(await pause(unit * 6))) return false;
+        }
+        progress('tools', 'Checking the bots’ tools', null);
+        if (!(await pause(unit * 6))) return false;
+        progress('tools', 'Installing the bots’ tools', 0);
+        for (const [index, label] of mockToolSteps.entries()) {
+          progress(
+            'tools',
+            `Installing the bots’ tools: ${label} (${index + 1} of ${mockToolSteps.length})`,
+            index / mockToolSteps.length,
+          );
+          if (!(await pause(unit * 10))) return false;
+        }
+        progress('tools', 'The bots’ tools are ready', 1);
+        this.toolsReady = true;
+      }
+      progress('home', 'Preparing the bot’s home', null);
+      if (!(await pause(unit * 6))) return false;
+      progress('container', 'Creating the computer', null);
+      if (!(await pause(unit * 8))) return false;
+      this.setComputer({ ...this.computer(computerId), state: 'stopped' });
+      progress('container', 'The computer is ready', 1, true);
+    }
+    if (!start) return true;
+    if (this.engine.state !== 'found') {
+      const error = {
+        code: 'ENGINE_MISSING' as const,
+        message: this.engine.error?.message ?? new KozmoError('ENGINE_MISSING').message,
+      };
+      this.setComputer({ ...this.computer(computerId), state: 'error', error });
+      return false;
+    }
+    this.setComputer({ ...this.computer(computerId), state: 'starting', error: null });
+    progress('starting', 'Starting the computer', null);
+    if (!(await pause(unit * 10))) return false;
+    this.setComputer({ ...this.computer(computerId), state: 'running', error: null });
+    progress('starting', 'The computer is running', 1, true);
+    return true;
+  }
+
   activity(botId: string): BotActivity {
     for (const [conversationId, run] of this.running) {
       if (this.conversations.get(conversationId)?.botId !== botId) continue;
@@ -918,27 +1149,30 @@ export class MockBackend {
   async #begin(run: RunningTurn, bot: Bot, text: string): Promise<void> {
     const conversationId = run.turn.conversationId;
     const connection = this.connections.get(bot.providerId);
-    if (connection?.state !== 'connected') {
+    const provider = mockProviders.find((p) => p.id === bot.providerId);
+    const computer = this.computer(bot.computerId);
+    // Like the real agents: without a credential the agent refuses, unless it has free models
+    // (OpenCode) or runs on this machine with its own sign-in.
+    if (
+      connection?.state !== 'connected' &&
+      !provider?.worksWithoutSignIn &&
+      computer.kind === 'container'
+    ) {
       if (!(await this.#wait(run, this.delay * 4))) return;
+      const message = `${provider?.name ?? 'The agent'} is not signed in. Connect it in Connections, with your subscription or an API key.`;
       this.addItem({
         ...this.#base(run),
         type: 'notice',
         level: 'error',
         code: 'NOT_SIGNED_IN',
-        message: 'This bot’s provider is not connected yet.',
+        message,
       });
-      this.finish(run, 'failed', new KozmoError('NOT_SIGNED_IN').toUserError());
+      this.finish(run, 'failed', { code: 'NOT_SIGNED_IN', message });
       return;
     }
-    const computer = this.computer(bot.computerId);
     if (computer.state !== 'running') {
-      if (computer.state === 'missing') {
-        this.setComputer({ ...computer, state: 'creating', error: null });
-        if (!(await this.#wait(run, this.delay * 60))) return;
-      }
-      this.setComputer({ ...this.computer(bot.computerId), state: 'starting', error: null });
-      if (!(await this.#wait(run, this.delay * 30))) return;
-      this.setComputer({ ...this.computer(bot.computerId), state: 'running', error: null });
+      if (!(await this.prepare(computer.id, () => this.running.get(conversationId) === run)))
+        return;
       this.setTurn(conversationId, (run.turn = { ...run.turn, state: 'running' }));
     }
     await this.#script(run, text);
@@ -1313,7 +1547,7 @@ export class MockBackend {
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-function seedFiles(home: string, at: number): Map<string, MockFile> {
+function seedFiles(home: string, at: number, empty = false): Map<string, MockFile> {
   const base = home === '/' ? '' : home;
   const file = (content: string, ago = 0): MockFile => ({
     kind: 'file',
@@ -1321,6 +1555,9 @@ function seedFiles(home: string, at: number): Map<string, MockFile> {
     encoding: 'text',
     modifiedAt: at + ago,
   });
+  // An erased computer starts again with only the memory file its agent creates.
+  if (empty)
+    return new Map([[`${base}/MEMORY.md`, file('# Memory\n\nNotes I keep for myself.\n')]]);
   const map = new Map<string, MockFile>([
     [`${base}/MEMORY.md`, file(memoryText, HOUR)],
     [
@@ -1425,8 +1662,105 @@ const ansi = {
   red: '\u001b[31m',
 };
 
+interface SignInScript {
+  output: string[];
+  link: string | null;
+  code: string | null;
+  /**
+   * - `by-itself`: finishes once the person approved in the browser (simulated after a while);
+   * - `after-code`: waits for a code pasted into the terminal (Claude Code);
+   * - `after-choice`: asks which account first, then shows a device link (menus);
+   * - `never`: waits until cancelled.
+   */
+  finish: 'by-itself' | 'after-code' | 'after-choice' | 'never';
+}
+
+/** What each provider's own sign-in program prints, as observed in `docs/providers.md`. */
+const signInScripts: Partial<Record<string, SignInScript>> = {
+  claude: {
+    output: [
+      `${ansi.bold}Claude Code${ansi.reset} – long-lived token\r\n\r\n`,
+      `Browser didn't open? Use the url below to sign in:\r\n\r\n${ansi.blue}https://claude.com/cai/oauth/authorize?code=true&client_id=kozmo-mock&response_type=code&scope=user%3Ainference${ansi.reset}\r\n\r\n`,
+      'Paste code here if prompted > ',
+    ],
+    link: 'https://claude.com/cai/oauth/authorize?code=true&client_id=kozmo-mock&response_type=code&scope=user%3Ainference',
+    code: null,
+    finish: 'after-code',
+  },
+  codex: {
+    output: [
+      'Welcome to Codex\r\n\r\nFollow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n',
+      `1. Open this link in your browser and sign in to your account\r\n   ${ansi.blue}https://auth.openai.com/codex/device${ansi.reset}\r\n\r\n`,
+      `2. Enter this one-time code ${ansi.dim}(expires in 15 minutes)${ansi.reset}\r\n   ${ansi.bold}KZMO-48213${ansi.reset}\r\n\r\n`,
+    ],
+    link: 'https://auth.openai.com/codex/device',
+    code: 'KZMO-48213',
+    finish: 'by-itself',
+  },
+  opencode: {
+    output: [
+      `${ansi.bold}┌  Add credential${ansi.reset}\r\n│\r\n`,
+      '◆  Select provider\r\n│  ● OpenAI (ChatGPT Plus/Pro)\r\n│  ○ GitHub Copilot\r\n│  ○ OpenCode Zen\r\n└\r\n',
+    ],
+    link: null,
+    code: null,
+    finish: 'after-choice',
+  },
+  pi: {
+    output: [
+      'Which account do you want to use?\r\n  1) Claude subscription\r\n  2) ChatGPT plan\r\n  3) GitHub Copilot\r\n\r\nChoose 1, 2 or 3: ',
+    ],
+    link: null,
+    code: null,
+    finish: 'after-choice',
+  },
+  gemini: {
+    output: [
+      'How would you like to authenticate for this project?\r\n  ● Login with Google\r\n\r\n',
+      `Please visit the following URL to authorize the application:\r\n\r\n${ansi.blue}https://accounts.google.com/o/oauth2/v2/auth?client_id=kozmo-mock&scope=openid${ansi.reset}\r\n\r\n`,
+      'Enter the authorization code: ',
+    ],
+    link: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=kozmo-mock&scope=openid',
+    code: null,
+    finish: 'never',
+  },
+};
+
 function mockHandlers(m: MockBackend): CallHandlers<void> {
-  const signIns = new Map<string, SignInSession>();
+  const signIns = new Map<
+    string,
+    { session: SignInSession; script: SignInScript; typed: string }
+  >();
+  const connected = (providerId: string, method: Connection['method']): Connection => ({
+    providerId,
+    state: 'connected',
+    method,
+    detail: null,
+    error: null,
+    checkedAt: Date.now(),
+    verified: false,
+    verifiedAt: null,
+  });
+  const finishSignIn = (
+    signInId: string,
+    state: 'succeeded' | 'failed' | 'cancelled',
+    reason: string | null,
+  ): void => {
+    const live = signIns.get(signInId);
+    if (live?.session.state !== 'running') return;
+    live.session = {
+      ...live.session,
+      state,
+      error:
+        state === 'failed'
+          ? { code: 'NOT_SIGNED_IN', message: reason ?? 'The sign-in did not finish.' }
+          : null,
+    };
+    if (state === 'succeeded')
+      m.emit('signIn.output', { signInId, data: `\r\n${ansi.green}Signed in.${ansi.reset}\r\n` });
+    m.emit('signIn.changed', { session: live.session });
+    if (state === 'succeeded') setConnection(connected(live.session.providerId, 'subscription'));
+  };
   const terminals = new Map<string, MockTerminal>();
   let cpu = 3;
   const updateBot = (bot: Bot): Bot => {
@@ -1466,34 +1800,17 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
   const later = (ms: number, fn: () => void): void => {
     setTimeout(fn, ms);
   };
+  /** Starts preparing and starting a computer; returns its state right away. */
   const startComputer = (computerId: string): Computer => {
-    const computer = m.computer(computerId);
-    if (
-      computer.state === 'running' ||
-      computer.state === 'starting' ||
-      computer.state === 'creating'
-    )
-      return computer;
-    const fromMissing = computer.state === 'missing';
-    const first = m.setComputer({
-      ...computer,
-      state: fromMissing ? 'creating' : 'starting',
-      error: null,
-    });
-    later(fromMissing ? 2200 : 900, () => {
-      const current = m.computers.get(computerId);
-      if (!current) return;
-      if (fromMissing) {
-        m.setComputer({ ...current, state: 'starting' });
-        later(700, () => {
-          const again = m.computers.get(computerId);
-          if (again) m.setComputer({ ...again, state: 'running' });
-        });
-      } else {
-        m.setComputer({ ...current, state: 'running' });
-      }
-    });
-    return first;
+    void m.prepare(computerId);
+    return m.computer(computerId);
+  };
+  const closeTerminals = (computerId: string): void => {
+    for (const terminal of [...terminals.values()]) {
+      if (terminal.computerId !== computerId) continue;
+      terminals.delete(terminal.id);
+      m.emit('terminal.exit', { terminalId: terminal.id, exitCode: 137 });
+    }
   };
   const write = (terminal: MockTerminal, data: string): void => {
     m.emit('terminal.data', { terminalId: terminal.id, data });
@@ -1642,14 +1959,18 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
           'VALIDATION',
           'That key looks too short. Check that you pasted all of it.',
         );
-      return setConnection({
-        providerId,
-        state: 'connected',
-        method: 'api-key',
-        detail: null,
-        error: null,
-        checkedAt: Date.now(),
-      });
+      return setConnection(connected(providerId, 'api-key'));
+    },
+    'connections.setSubscriptionToken': ({ providerId, token }) => {
+      const provider = mockProviders.find((p) => p.id === providerId);
+      if (!provider) throw new KozmoError('NOT_FOUND');
+      if (
+        !provider.connectionMethods.some((c) => c.method === 'subscription' && c.acceptsPastedToken)
+      )
+        throw new KozmoError('VALIDATION', `${provider.name} does not sign in with a token.`);
+      if (!/^sk-ant-oat01-[A-Za-z0-9_-]{40,}$/.test(token))
+        throw new KozmoError('VALIDATION', `That does not look like a ${provider.name} token.`);
+      return setConnection(connected(providerId, 'subscription'));
     },
     'connections.disconnect': ({ providerId }) =>
       setConnection({
@@ -1659,87 +1980,91 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
         detail: null,
         error: null,
         checkedAt: Date.now(),
+        verified: false,
+        verifiedAt: null,
       }),
     'connections.signIn.start': ({ providerId, method }) => {
       const provider = mockProviders.find((p) => p.id === providerId);
       if (!provider) throw new KozmoError('NOT_FOUND');
-      if (!provider.available)
+      const spec = provider.connectionMethods.find((c) => c.method === 'subscription');
+      if (method !== 'subscription' || !spec)
+        throw new KozmoError('VALIDATION', `${provider.name} does not offer this way to sign in.`);
+      if (m.engine.state !== 'found')
         throw new KozmoError(
-          'NOT_AVAILABLE_YET',
-          'Signing in to this agent is not available in this version of Kozmo yet.',
+          'ENGINE_MISSING',
+          'Signing in with a subscription needs the container engine. Use an API key, or start the engine.',
         );
+      const script = signInScripts[providerId] ?? signInScripts['codex'];
+      if (!script) throw new KozmoError('NOT_FOUND');
       const session: SignInSession = {
         id: newId('signin'),
         providerId,
         method,
         state: 'running',
         error: null,
+        link: null,
+        userCode: null,
+        instructions: spec.instructions,
       };
-      signIns.set(session.id, session);
+      signIns.set(session.id, { session, script, typed: '' });
       const say = (ms: number, data: string): void =>
         later(ms, () => {
-          if (signIns.get(session.id)?.state === 'running')
+          if (signIns.get(session.id)?.session.state === 'running')
             m.emit('signIn.output', { signInId: session.id, data });
         });
-      say(300, `${ansi.bold}${provider.name}${ansi.reset} sign-in\r\n\r\n`);
-      say(
-        800,
-        `Open this link in your browser to sign in:\r\n\r\n  ${ansi.blue}https://example.com/oauth/device?code=KZMO-4821${ansi.reset}\r\n\r\n`,
-      );
-      say(
-        1200,
-        `Waiting for you to finish in the browser ${ansi.dim}(this page updates by itself)${ansi.reset}…\r\n`,
-      );
-      later(4200, () => {
-        if (signIns.get(session.id)?.state !== 'running') return;
-        if (providerId === 'codex') {
-          const failed: SignInSession = {
-            ...session,
-            state: 'failed',
-            error: {
-              code: 'NOT_SIGNED_IN',
-              message:
-                'The code expired before the sign-in finished. Start again and finish within 10 minutes.',
-            },
-          };
-          signIns.set(session.id, failed);
-          m.emit('signIn.output', {
-            signInId: session.id,
-            data: `\r\n${ansi.red}Sign-in timed out.${ansi.reset}\r\n`,
-          });
-          m.emit('signIn.changed', { session: failed });
-          return;
-        }
-        m.emit('signIn.output', {
-          signInId: session.id,
-          data: `\r\n${ansi.green}✓ Signed in as you@example.com${ansi.reset}\r\n`,
-        });
-        const done: SignInSession = { ...session, state: 'succeeded' };
-        signIns.set(session.id, done);
-        m.emit('signIn.changed', { session: done });
-        setConnection({
-          providerId,
-          state: 'connected',
-          method,
-          detail: 'you@example.com',
-          error: null,
-          checkedAt: Date.now(),
-        });
+      say(100, 'Preparing a sign-in computer…\r\n');
+      say(400, 'The bots’ tools are ready\r\n');
+      let at = 700;
+      for (const line of script.output) say((at += 300), line);
+      later(at + 50, () => {
+        const live = signIns.get(session.id);
+        if (live?.session.state !== 'running') return;
+        live.session = { ...live.session, link: script.link, userCode: script.code };
+        m.emit('signIn.changed', { session: live.session });
+        if (script.finish === 'by-itself')
+          later(6000, () => finishSignIn(session.id, 'succeeded', null));
       });
       return session;
     },
     'connections.signIn.input': ({ signInId, data }) => {
-      if (!signIns.has(signInId)) throw new KozmoError('NOT_FOUND');
+      const live = signIns.get(signInId);
+      if (!live) throw new KozmoError('NOT_FOUND');
+      if (live.session.state !== 'running') return null;
+      // Echo like a TTY; a finished line is the answer the program waited for.
       m.emit('signIn.output', { signInId, data: data.replace(/\r/g, '\r\n') });
+      live.typed += data;
+      if (!live.typed.includes('\r')) return null;
+      const answer = live.typed.trim();
+      live.typed = '';
+      if (live.script.finish === 'after-code') {
+        if (answer.length < 6) {
+          finishSignIn(signInId, 'failed', 'The code was not accepted. Start the sign-in again.');
+        } else {
+          m.emit('signIn.output', {
+            signInId,
+            data: `\r\nLong-lived authentication token created:\r\n\r\n  [token kept by Kozmo]\r\n\r\nStore this token securely.\r\n`,
+          });
+          later(300, () => finishSignIn(signInId, 'succeeded', null));
+        }
+      } else if (live.script.finish === 'after-choice') {
+        m.emit('signIn.output', {
+          signInId,
+          data: `\r\nGo to ${ansi.blue}https://github.com/login/device${ansi.reset} and enter ${ansi.bold}WDJB-MJHT${ansi.reset}\r\nWaiting for authorization…\r\n`,
+        });
+        live.session = {
+          ...live.session,
+          link: 'https://github.com/login/device',
+          userCode: 'WDJB-MJHT',
+        };
+        m.emit('signIn.changed', { session: live.session });
+        later(6000, () => finishSignIn(signInId, 'succeeded', null));
+      }
       return null;
     },
     'connections.signIn.resize': () => null,
     'connections.signIn.cancel': ({ signInId }) => {
-      const session = signIns.get(signInId);
-      if (!session) throw new KozmoError('NOT_FOUND');
-      const cancelled = { ...session, state: 'cancelled' as const };
-      signIns.set(signInId, cancelled);
-      m.emit('signIn.changed', { session: cancelled });
+      if (!signIns.has(signInId)) throw new KozmoError('NOT_FOUND');
+      finishSignIn(signInId, 'cancelled', null);
       return null;
     },
     'bots.list': ({ includeArchived }) =>
@@ -1881,22 +2206,32 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
     'computers.engine': () => new Promise((resolve) => later(250, () => resolve(m.engine))),
     'computers.list': () => [...m.computers.values()],
     'computers.get': ({ computerId }) => m.computer(computerId),
-    'computers.start': ({ computerId }) => startComputer(computerId),
+    'computers.start': async ({ computerId }) => {
+      await m.prepare(computerId);
+      return m.computer(computerId);
+    },
     'computers.stop': ({ computerId }) => {
-      for (const terminal of [...terminals.values()]) {
-        if (terminal.computerId !== computerId) continue;
-        terminals.delete(terminal.id);
-        m.emit('terminal.exit', { terminalId: terminal.id, exitCode: 137 });
-      }
+      closeTerminals(computerId);
       return m.setComputer({ ...m.computer(computerId), state: 'stopped', error: null });
     },
-    'computers.reset': ({ computerId }) => {
-      m.setComputer({ ...m.computer(computerId), state: 'stopped', error: null });
-      return startComputer(computerId);
+    'computers.reset': async ({ computerId }) => {
+      closeTerminals(computerId);
+      const computer = m.computer(computerId);
+      if (computer.kind === 'local')
+        return m.setComputer({ ...computer, state: 'stopped', error: null });
+      m.setComputer({ ...computer, state: 'missing', error: null });
+      await m.prepare(computerId, () => true, false);
+      return m.computer(computerId);
     },
-    'computers.erase': ({ computerId }) => {
-      m.files.set(computerId, new Map());
-      return m.setComputer({ ...m.computer(computerId), state: 'missing', error: null });
+    'computers.erase': async ({ computerId }) => {
+      closeTerminals(computerId);
+      const computer = m.computer(computerId);
+      m.files.set(computerId, seedFiles(computer.homePath, Date.now(), true));
+      if (computer.kind === 'local')
+        return m.setComputer({ ...computer, state: 'stopped', error: null });
+      m.setComputer({ ...computer, state: 'missing', error: null });
+      await m.prepare(computerId, () => true, false);
+      return m.computer(computerId);
     },
     'computers.stats': ({ computerId }) => {
       const computer = m.computer(computerId);
