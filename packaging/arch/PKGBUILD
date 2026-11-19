@@ -1,0 +1,40 @@
+# Kozmo for Arch Linux, AUR style: repackages the .deb published with each GitHub release.
+# To update: set pkgver, run `updpkgsums`, then `makepkg -si`. See docs/install.md.
+pkgname=kozmo-bin
+_appname=kozmo
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A small team of AI bots, each with its own computer'
+arch=('x86_64' 'aarch64')
+url='https://github.com/LeVraiMattokDev/kozmo-app'
+license=('MIT')
+# The same libraries as the release's pacman package (checked with `pacman -F`).
+depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'expat' 'glib2' 'glibc' 'gtk3' 'libcups'
+  'libgcc' 'libsecret' 'libx11' 'libxcb' 'libxcomposite' 'libxdamage' 'libxext' 'libxfixes'
+  'libxkbcommon' 'libxrandr' 'mesa' 'nspr' 'nss' 'pango' 'systemd-libs' 'xdg-utils')
+optdepends=('gnome-keyring: keeps saved API keys and tokens (or KWallet on KDE)'
+  "docker: a container engine for the bots' computers"
+  "podman: a container engine for the bots' computers")
+provides=("$_appname")
+conflicts=("$_appname")
+options=('!strip' '!debug')
+_release="$url/releases/download/v$pkgver"
+source_x86_64=("$_release/${_appname}_${pkgver}_amd64.deb")
+source_aarch64=("$_release/${_appname}_${pkgver}_arm64.deb")
+# Replace with `updpkgsums`, or compare with SHA256SUMS.txt in the release.
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  bsdtar -xf data.tar.* -C "$pkgdir"
+  # Arch kernels give ordinary users user namespaces, which Chromium's sandbox uses; the
+  # setuid helper and the AppArmor profile are not needed.
+  chmod 0755 "$pkgdir/opt/Kozmo/chrome-sandbox"
+  rm -f "$pkgdir/opt/Kozmo/resources/apparmor-profile"
+  rm -rf "$pkgdir/usr/share/doc"
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s /opt/Kozmo/kozmo "$pkgdir/usr/bin/$_appname"
+  install -Dm644 "$pkgdir/opt/Kozmo/resources/LICENSE.txt" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$pkgdir/opt/Kozmo/resources/THIRD-PARTY-NOTICES.txt" \
+    "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-NOTICES.txt"
+}
