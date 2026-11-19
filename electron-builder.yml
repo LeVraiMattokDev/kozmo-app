@@ -9,6 +9,10 @@ files:
   - out/**
   - package.json
   - '!**/*.map'
+# The bootstrap and pinned versions of the bots' tools volume, read from resources/computer.
+extraResources:
+  - from: computer
+    to: computer
 asar: true
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 publish: null
