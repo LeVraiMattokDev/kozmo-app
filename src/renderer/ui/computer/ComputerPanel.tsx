@@ -425,7 +425,7 @@ const Stats = memo(function Stats({ computerId }: { computerId: string }) {
     stats.memoryBytes !== null && stats.memoryLimitBytes
       ? stats.memoryBytes / stats.memoryLimitBytes
       : null;
-  const cells: { label: string; value: string; share?: number | null }[] = [];
+  const cells: { label: string; value: string; share?: number | null; wide?: boolean }[] = [];
   if (stats.cpuPercent !== null)
     cells.push({
       label: 'CPU',
@@ -439,6 +439,7 @@ const Stats = memo(function Stats({ computerId }: { computerId: string }) {
         ? `${formatBytes(stats.memoryBytes)} of ${formatBytes(stats.memoryLimitBytes)}`
         : formatBytes(stats.memoryBytes),
       share: memoryShare,
+      wide: stats.memoryLimitBytes !== null,
     });
   if (stats.diskBytes !== null) cells.push({ label: 'Disk', value: formatBytes(stats.diskBytes) });
   if (stats.processCount !== null)
@@ -450,9 +451,14 @@ const Stats = memo(function Stats({ computerId }: { computerId: string }) {
       aria-label="Resource use"
     >
       {cells.map((cell) => (
-        <div key={cell.label} className="flex min-w-0 flex-col gap-1">
+        <div
+          key={cell.label}
+          className={cx('flex min-w-0 flex-col gap-1', cell.wide && 'col-span-2')}
+        >
           <dt className="text-2xs text-fg-3">{cell.label}</dt>
-          <dd className="truncate text-xs font-medium text-fg tnum">{cell.value}</dd>
+          <dd className="truncate text-xs font-medium text-fg tnum" title={cell.value}>
+            {cell.value}
+          </dd>
           {cell.share != null ? (
             <span className="h-1 overflow-hidden rounded-full bg-hover" aria-hidden>
               <span

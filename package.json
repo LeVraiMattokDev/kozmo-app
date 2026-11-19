@@ -21,6 +21,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:containers": "playwright test --config playwright.containers.config.ts",
     "test:containers": "vitest run --config vitest.containers.config.ts",
     "test:perf": "playwright test --config playwright.perf.config.ts",
     "package": "electron-vite build && electron-builder --publish never"

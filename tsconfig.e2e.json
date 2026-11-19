@@ -8,6 +8,7 @@
     "src/shared/**/*.ts",
     "src/main/storage/**/*.ts",
     "tests/e2e/**/*.ts",
+    "tests/e2e-containers/**/*.ts",
     "tests/perf/**/*.ts",
     "playwright*.config.ts"
   ]

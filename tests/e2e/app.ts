@@ -230,6 +230,23 @@ export async function openComputer(
 ): Promise<Locator> {
   const panel = page.getByRole('tablist', { name: 'Computer views' });
   if (!(await panel.isVisible())) await page.getByTestId('toggle-computer').click();
-  await page.getByRole('tab', { name: tab }).click();
+  try {
+    await panel.getByRole('tab', { name: tab }).click({ timeout: 10_000 });
+  } catch (error) {
+    await shot(page, `failed-open-${tab.toLowerCase()}`);
+    throw error;
+  }
   return page.locator('[role="tabpanel"][data-state="active"]');
+}
+
+/** The installation id of a profile (the owner label of its engine objects). */
+export function installationIdOf(dataDir: string): string {
+  const db = Database.open(path.join(dataDir, 'kozmo.db'));
+  try {
+    return new Store(db).installationId(() => {
+      throw new Error('This profile has no installation id yet');
+    });
+  } finally {
+    db.close();
+  }
 }
