@@ -13,7 +13,7 @@ import {
   progressOf,
   sh,
 } from './core';
-import { testClient } from './engine';
+import { TEST_PREFIX, testClient } from './engine';
 
 const gib = 1024 ** 3;
 
@@ -42,7 +42,7 @@ describe(`container computers (${isPodman() ? 'Podman' : 'Docker'})`, () => {
     // Start from an empty tools volume, whatever ran before this file.
     if (process.env['KOZMO_TEST_KEEP_TOOLS'] !== '1') {
       const client = await testClient();
-      await client.removeVolume('kozmo-test-tools');
+      await client.removeVolume(`${TEST_PREFIX}tools`);
       client.close();
     }
     const a = await createContainerBot(t);
@@ -61,9 +61,9 @@ describe(`container computers (${isPodman() ? 'Podman' : 'Docker'})`, () => {
     const client = await testClient();
     const installers = await client.listContainers(['app.kozmo.role=installer']);
     client.close();
-    expect(
-      installers.filter((c) => (c.Names ?? []).some((n) => n.includes('kozmo-test-'))),
-    ).toEqual([]);
+    expect(installers.filter((c) => (c.Names ?? []).some((n) => n.includes(TEST_PREFIX)))).toEqual(
+      [],
+    );
     expect(
       (
         await exec(
@@ -274,7 +274,7 @@ describe(`container computers (${isPodman() ? 'Podman' : 'Docker'})`, () => {
 
   it('recovers when the container is stopped, its main process killed, or it is removed behind Kozmo’s back', async () => {
     const client = await testClient();
-    const name = `kozmo-test-computer-${computerId}`;
+    const name = `${TEST_PREFIX}computer-${computerId}`;
     // Stopped by someone else.
     await client.stopContainer(name, 1);
     await t.events.waitFor(

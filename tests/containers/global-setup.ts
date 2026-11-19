@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import {
+  TEST_PREFIX,
   engineAnswers,
   engineName,
   leftoverTestObjects,
@@ -20,13 +21,13 @@ export async function setup(): Promise<void> {
   await removeTestObjects({ keepTools: process.env['KOZMO_TEST_KEEP_TOOLS'] === '1' });
 }
 
-/** Removes every `kozmo-test-` object, whatever happened, and stops the Podman service it started. */
+/** Removes every object with the test prefix, whatever happened, and stops the Podman service it started. */
 export async function teardown(): Promise<void> {
   try {
     const keepTools = process.env['KOZMO_TEST_KEEP_TOOLS'] === '1';
     await removeTestObjects({ keepTools });
     const left = (await leftoverTestObjects()).filter(
-      (n) => !(keepTools && n === 'kozmo-test-tools'),
+      (n) => !(keepTools && n === `${TEST_PREFIX}tools`),
     );
     if (left.length > 0) throw new Error(`Test objects left on the engine: ${left.join(', ')}`);
   } finally {

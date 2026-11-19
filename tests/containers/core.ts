@@ -2,7 +2,7 @@ import type { CallInput } from '../../src/shared/api';
 import type { ComputerProgress, Item } from '../../src/shared/model';
 import { probeCandidate } from '../../src/main/computers/engine/discovery';
 import { avatar, createTestCore, removeDir, type TestCore } from '../unit/main/harness';
-import { engineName, testCandidate } from './engine';
+import { TEST_PREFIX, engineName, testCandidate } from './engine';
 
 const gib = 1024 ** 3;
 
@@ -24,7 +24,7 @@ export function createContainerCore(options: { dataDir?: string } = {}): TestCor
     },
     timeouts: { initializeMs: 120_000, sessionMs: 120_000, cancelGraceMs: 2000 },
     core: {
-      enginePrefix: 'kozmo-test-',
+      enginePrefix: TEST_PREFIX,
       discover: async () => {
         const result = await probeCandidate(testCandidate(), 5000);
         return { engine: result.engine, results: [result], invalid: [] };

@@ -9,7 +9,7 @@ import {
   sendAndWait,
   sh,
 } from './core';
-import { testClient } from './engine';
+import { TEST_PREFIX, testClient } from './engine';
 
 /**
  * The real agents in container computers, signed out (no account, no real credential): each
@@ -153,7 +153,7 @@ describe(`real agents signed out (${isPodman() ? 'Podman' : 'Docker'})`, () => {
       });
     }
     const name = t.core.signInContainerName(session.id);
-    expect(name).toMatch(/^kozmo-test-signin-/);
+    expect(name).toMatch(new RegExp(`^${TEST_PREFIX}signin-`));
     await t.call('connections.signIn.cancel', { signInId: session.id });
     await t.events.waitFor(
       () =>

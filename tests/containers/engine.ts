@@ -11,7 +11,16 @@ import {
 } from '../../src/main/computers/engine/discovery';
 import type { Endpoint } from '../../src/main/computers/engine/endpoint';
 
-export const TEST_PREFIX = 'kozmo-test-';
+/**
+ * Prefix of every engine object the tests create. `KOZMO_TEST_PREFIX` (which must itself start
+ * with `kozmo-test-`) lets two runs share an engine without removing each other's objects.
+ */
+export const TEST_PREFIX = ((): string => {
+  const value = process.env['KOZMO_TEST_PREFIX'] ?? 'kozmo-test-';
+  if (!/^kozmo-test-[a-z0-9-]*$/.test(value))
+    throw new Error(`KOZMO_TEST_PREFIX must start with kozmo-test-, not ${value}`);
+  return value;
+})();
 
 export type EngineName = 'docker' | 'podman';
 

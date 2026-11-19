@@ -6,7 +6,13 @@ import { hostEnvironment } from '../../src/main/computers/engine/service';
 import { execToCompletion } from '../../src/main/computers/container/exec';
 import type { TestCore } from '../unit/main/harness';
 import { closeCore, createContainerBot, createContainerCore, isPodman, sh } from './core';
-import { startPodmanService, stopPodmanServices, testClient, testEndpoint } from './engine';
+import {
+  TEST_PREFIX,
+  startPodmanService,
+  stopPodmanServices,
+  testClient,
+  testEndpoint,
+} from './engine';
 
 describe(`the engine (${isPodman() ? 'Podman' : 'Docker'})`, () => {
   it('is found and identified at its socket', async () => {
@@ -32,7 +38,7 @@ describe(`the engine (${isPodman() ? 'Podman' : 'Docker'})`, () => {
       await t.call('computers.start', { computerId });
       const target = {
         client,
-        containerId: `kozmo-test-computer-${computerId}`,
+        containerId: `${TEST_PREFIX}computer-${computerId}`,
         instanceId: 'mux',
         baseEnv: [],
         onActivity: () => undefined,
