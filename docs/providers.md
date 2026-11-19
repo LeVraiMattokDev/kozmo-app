@@ -205,7 +205,7 @@ Sign-in sessions run in a short-lived container like a bot's (hardened, tools vo
 The spec (`src/main/computers/container/spec.ts`) [tested on both engines: `computer.test.ts`]:
 
 - `Entrypoint: /opt/kozmo/bin/tini -s --`, `Cmd: sleep infinity`, `WorkingDir /root`, hostname `computer`.
-- Mounts: home volume at `/root`, tools volume read-only at `/opt/kozmo`, the provider's auth volume at `/opt/kozmo-auth/<provider>`, shared folders at `/shared/<name>`, a 1 MB tmpfs at `/run/kozmo` for pid files.
+- Mounts: home volume at `/root`, tools volume read-only at `/opt/kozmo`, the provider's auth volume (named after the installation and the provider) at `/opt/kozmo-auth/<provider>`, shared folders at `/shared/<name>`, a 1 MB tmpfs at `/run/kozmo` for pid files.
 - `CapDrop: ALL` + the nine capabilities; inside, `CapEff 00000000800004fb`, `NoNewPrivs 1`, `Seccomp 2`, PID 1 `tini`, uid 0.
 - Limits: memory = swap (half of this machine, 1 to 8 GiB), pids 2048, CPUs on Docker only; `memory.max` and `pids.max` inside match.
 - Docker: `NetworkMode: bridge` and a small json-file log; Podman: network left to its rootless default.
@@ -233,7 +233,7 @@ Why these capabilities [tested: research matrix, identical on both engines]: wit
 | Docker rootful | the host uid | **uid 0** |
 | Podman rootless | uid 0 | the user |
 
-On rootful Docker on Linux Kozmo runs `find /shared/<name> -xdev -uid 0 -exec chown -h <uid>:<gid> {} +` after each turn and before stopping [tested: `computer.test.ts` checks the host owner on both engines]. Rootless engines, Docker Desktop and Podman machines need nothing. Read-only folders refuse writes [tested]. Changing shared folders recreates the container from a saved image of it, so installed packages survive [tested].
+On a rootful engine on Linux (Docker, or Podman as root) Kozmo walks each read-write shared folder after each turn and before stopping, with the tools volume's Node.js (a `find` on the bot's `PATH` could be the bot's own), without following links or leaving the folder's file system: what belongs to uid 0 is handed to the person and set-user and set-group bits of files are cleared [tested: `computer.test.ts` checks the host owner on both engines; `escape.test.ts` checks that programs made set-user as root, as another uid and set-group root lose those bits on Docker; Podman as root untested]. Rootless engines, Docker Desktop and Podman machines need nothing (root in the computer is the person there). A rootful engine cannot stop root in the computer from leaving such a program between two clean-ups, so a read-write share on a rootful engine is only as safe as the bot [tested: the window exists by construction]. Before every start Kozmo checks that each shared folder still resolves to the real path recorded when it was shared, and covers Kozmo's data and engine socket folders inside a share with an empty read-only tmpfs (`notmpcopyup` on Podman, whose tmpfs otherwise copies in what it covers) [tested on both engines: `escape.test.ts`]. Read-only folders refuse writes [tested]. Changing shared folders recreates the container from a saved image of it, so installed packages survive [tested].
 
 ### Engine discovery
 
