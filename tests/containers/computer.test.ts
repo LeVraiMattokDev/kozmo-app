@@ -256,7 +256,7 @@ describe(`container computers (${isPodman() ? 'Podman' : 'Docker'})`, () => {
     await new Promise((r) => setTimeout(r, 1500));
     expect((await t.call('computers.get', { computerId: id })).state).toBe('stopped');
     const client = await testClient();
-    const inspect = await client.inspectContainer(`kozmo-test-computer-${id}`);
+    const inspect = await client.inspectContainer(`${TEST_PREFIX}computer-${id}`);
     client.close();
     expect(inspect?.State.Running).toBe(false);
     await t.call('computers.start', { computerId: id });
