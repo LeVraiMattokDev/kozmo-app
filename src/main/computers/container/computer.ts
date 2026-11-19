@@ -27,7 +27,7 @@ import {
   type ExecTarget,
 } from './exec';
 import { isInside } from '../paths';
-import { ContainerFiles, normalizeContainerPath } from './files';
+import { ContainerFiles, TOOLS_NODE, normalizeContainerPath } from './files';
 import {
   HOME,
   LABEL,
@@ -596,15 +596,7 @@ export class ContainerComputer implements Computer {
   /** True when files the bot creates in shared folders end up owned by root on this machine. */
   #needsOwnershipFix(connection: EngineConnection): boolean {
     const user = this.#context.hostUser;
-    const engine = connection.engine;
-    return (
-      process.platform === 'linux' &&
-      user !== null &&
-      user.uid !== 0 &&
-      engine.kind === 'docker' &&
-      !engine.rootless &&
-      !engine.virtualized
-    );
+    return needsOwnershipFix(process.platform, user, connection.engine);
   }
 
   async #settleWith(connection: EngineConnection): Promise<void> {
@@ -613,34 +605,30 @@ export class ContainerComputer implements Computer {
     if (!user || folders.length === 0 || !this.#needsOwnershipFix(connection) || !this.#containerId)
       return;
     const target = this.#execTarget(connection, this.#containerId);
-    for (const folder of folders) {
-      await execToCompletion(
-        target,
-        {
-          command: 'find',
-          args: [
-            `/shared/${folder.name}`,
-            '-xdev',
-            '-uid',
-            '0',
-            '-exec',
-            'chown',
-            '-h',
-            `${user.uid}:${user.gid}`,
-            '{}',
-            '+',
-          ],
-          env: {},
-          cwd: '/',
-        },
-        { timeoutMs: 120_000 },
-      );
-    }
+    // The tools volume's Node.js, which the bot cannot replace (a `find` on the bot's PATH could
+    // be one that does nothing).
+    await execToCompletion(
+      target,
+      {
+        command: TOOLS_NODE,
+        args: [
+          '-e',
+          SETTLE_HELPER,
+          String(user.uid),
+          String(user.gid),
+          ...folders.map((f) => `/shared/${f.name}`),
+        ],
+        env: {},
+        cwd: '/',
+      },
+      { timeoutMs: 120_000 },
+    );
   }
 
   /**
    * Hands files the bot created in read-write shared folders back to the person, on engines
-   * where they would otherwise belong to root (rootful Docker on Linux).
+   * where they would otherwise belong to root (a rootful engine on Linux), and clears set-user and
+   * set-group bits there.
    */
   async settle(): Promise<void> {
     if (this.#state !== 'running' || !this.#lifeline) return;
@@ -704,6 +692,47 @@ export async function checkSharedFolders(
     }
   }
 }
+
+/**
+ * True when what a bot writes in a shared folder belongs to root on this machine: a rootful
+ * engine (Docker, or Podman run as root) on Linux, used by someone other than root.
+ */
+export function needsOwnershipFix(
+  platform: NodeJS.Platform,
+  user: { uid: number } | null,
+  engine: { rootless: boolean; virtualized: boolean },
+): boolean {
+  return (
+    platform === 'linux' &&
+    user !== null &&
+    user.uid !== 0 &&
+    !engine.rootless &&
+    !engine.virtualized
+  );
+}
+
+/**
+ * Walks read-write shared folders without following links or leaving their file system: hands
+ * what belongs to root back to the person (`argv`: uid, gid, folders), and clears set-user and
+ * set-group bits of files, so nothing the bot left there runs with someone else's rights on this
+ * machine.
+ */
+export const SETTLE_HELPER = String.raw`
+const fs = require('fs'), path = require('path');
+const [uid, gid, ...roots] = process.argv.slice(1);
+for (const root of roots) {
+  let top; try { top = fs.lstatSync(root); } catch { continue; }
+  const stack = [root];
+  while (stack.length > 0) {
+    const p = stack.pop();
+    let st; try { st = fs.lstatSync(p); } catch { continue; }
+    if (st.dev !== top.dev) continue;
+    if (st.uid === 0) { try { fs.lchownSync(p, Number(uid), Number(gid)); } catch {} }
+    if (st.isFile() && (st.mode & 0o6000)) { try { fs.chmodSync(p, st.mode & 0o1777); } catch {} }
+    if (st.isDirectory()) { try { for (const n of fs.readdirSync(p)) stack.push(path.join(p, n)); } catch {} }
+  }
+}
+`;
 
 /**
  * The real folders that hold an engine socket: the one it is reached through and, when that is

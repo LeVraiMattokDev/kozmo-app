@@ -117,7 +117,7 @@ export interface Computer {
   /** Stops and deletes the computer. With `eraseHome`, also the bot's files. */
   destroy(options: { eraseHome: boolean }): Promise<void>;
   /**
-   * Called when a burst of work ended (a turn finished). A container computer on rootful Docker
+   * Called when a burst of work ended (a turn finished). A container computer on a rootful engine
    * hands files the bot created in shared folders back to the person here.
    */
   settle(): Promise<void>;

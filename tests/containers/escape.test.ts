@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -116,6 +116,28 @@ describe(`a hostile bot stays in its computer (${isPodman() ? 'Podman' : 'Docker
     await t.call('computers.start', { computerId: bot.computerId });
     expect((await run('cat /root/.gemini/oauth_creds.json')).out).not.toContain('secret-gemini');
     await t.call('bots.delete', { botId: bot.botId, eraseFiles: true });
+  });
+
+  it('leaves no set-user or set-group program in a shared folder', async () => {
+    const folder = path.join(work, 'programs');
+    mkdirSync(folder);
+    await share(t, computerId, 'programs', folder, false);
+    await t.call('computers.start', { computerId });
+    // Programs that would run as root, as another user of this machine, or with group root.
+    const made = await exec(
+      [
+        'cd /shared/programs',
+        'cp /bin/true as-root && chmod 4755 as-root',
+        'cp /bin/true as-other && chown 4242:4242 as-other && chmod 6755 as-other',
+        'cp /bin/true group-root && chown 4242:0 group-root && chmod 2755 group-root',
+      ].join(' && '),
+    );
+    expect(made.code).toBe(0);
+    await t.call('computers.stop', { computerId });
+    for (const name of ['as-root', 'as-other', 'group-root']) {
+      expect(statSync(path.join(folder, name)).mode & 0o6000, name).toBe(0);
+    }
+    await t.call('computers.unshareFolder', { computerId, name: 'programs' });
   });
 });
 
