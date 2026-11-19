@@ -6,6 +6,7 @@ import { build } from 'vite';
 import type { Item } from '../../src/shared/model';
 import { execToCompletion } from '../../src/main/computers/container/exec';
 import type { TestCore } from '../unit/main/harness';
+import { removeDir } from '../unit/main/harness';
 import {
   botText,
   closeCore,
@@ -206,7 +207,7 @@ describe(`the fake agent in a container computer (${isPodman() ? 'Podman' : 'Doc
       child.on('exit', (code) => reject(new Error(`child exited ${code}: ${stderr}`)));
       setTimeout(() => reject(new Error(`child timed out: ${stderr}`)), 300_000);
     });
-    const started = JSON.parse(line) as { computerId: string };
+    const started = JSON.parse(line) as { computerId: string; dataDir: string };
     const client = await testClient();
     const target = {
       client,
@@ -246,5 +247,6 @@ describe(`the fake agent in a container computer (${isPodman() ? 'Podman' : 'Doc
     await client.removeContainer(target.containerId);
     await client.removeVolume(`${TEST_PREFIX}home-${started.computerId}`);
     client.close();
+    removeDir(started.dataDir);
   });
 });
