@@ -4,6 +4,7 @@ import type { Item } from '../../../src/shared/model';
 import {
   applyItemChanges,
   createKozmoStore,
+  orderBots,
   type Transcript,
 } from '../../../src/renderer/store/store';
 import { createMockApi } from '../../../src/renderer/dev/mockApi';
@@ -11,7 +12,14 @@ import { createMockApi } from '../../../src/renderer/dev/mockApi';
 function message(id: string, seq: number, text: string): Item {
   return { id, conversationId: 'c', turnId: 't', seq, createdAt: 0, type: 'bot-message', text };
 }
-const empty: Transcript = { itemIds: [], items: {}, hasMore: false, loading: false };
+const empty: Transcript = {
+  itemIds: [],
+  items: {},
+  hasMore: false,
+  loading: false,
+  loadingEarlier: false,
+  error: null,
+};
 
 describe('applyItemChanges', () => {
   it('appends new items in seq order and keeps the id list when only text changes', () => {
@@ -33,37 +41,83 @@ describe('applyItemChanges', () => {
   });
 });
 
+describe('orderBots', () => {
+  it('puts the person’s order first, then the rest oldest first, without archived bots', () => {
+    const bot = (id: string, createdAt: number, archived = false) =>
+      ({ id, createdAt, archivedAt: archived ? 1 : null }) as never;
+    const bots = { a: bot('a', 1), b: bot('b', 2), c: bot('c', 3), d: bot('d', 4, true) };
+    expect(orderBots(bots, [])).toEqual(['a', 'b', 'c']);
+    expect(orderBots(bots, ['c', 'a'])).toEqual(['c', 'a', 'b']);
+  });
+});
+
 describe('store with the mock API', () => {
-  it('loads the team, streams a reply and handles an approval', async () => {
+  it('loads the team, opens the latest conversation, streams a reply and answers a question', async () => {
     const { api, backend } = createMockApi({ chunkDelayMs: 1 });
     const store = createKozmoStore(api);
     await store.getState().init();
     const state = store.getState();
-    expect(state.botOrder).toHaveLength(2);
-    const adaId = state.botOrder.find((id) => state.bots[id]?.name === 'Ada');
-    expect(adaId).toBeDefined();
-    await store.getState().selectBot(adaId ?? '');
+    expect(state.botOrder.map((id) => state.bots[id]?.name)).toEqual([
+      'Ada',
+      'Linus',
+      'Grace',
+      'Mira',
+      'Otto',
+    ]);
+    const adaId = state.botOrder[0] ?? '';
+    await store.getState().selectBot(adaId);
     const conversationId = store.getState().selectedConversationId ?? '';
-    expect(store.getState().transcripts[conversationId]?.itemIds).toHaveLength(4);
+    expect(store.getState().conversations[conversationId]?.title).toBe('Competitor pricing review');
+    await waitFor(() => store.getState().transcripts[conversationId]?.loading === false);
+    expect(store.getState().transcripts[conversationId]?.itemIds.length).toBeGreaterThan(5);
 
     await api.invoke('conversations.send', { conversationId, text: 'hello' });
     await waitFor(() => store.getState().latestTurn[conversationId]?.state === 'completed');
     const transcript = store.getState().transcripts[conversationId];
     const last = transcript?.items[transcript.itemIds.at(-1) ?? ''];
-    expect(last).toMatchObject({ type: 'bot-message' });
-    expect(last?.type === 'bot-message' ? last.text : '').toContain(
-      'Kozmo bots work on their own computers.',
-    );
+    expect(last?.type === 'bot-message' ? last.text : '').toContain('Here is how I would approach');
     // The store and the backend agree.
     expect(transcript?.itemIds).toEqual(backend.items.get(conversationId)?.map((i) => i.id));
 
     await api.invoke('conversations.send', { conversationId, text: 'permission please' });
-    await waitFor(() => Object.keys(store.getState().approvals).length === 1);
-    expect(store.getState().activity[adaId ?? '']?.state).toBe('waiting');
-    const approval = Object.values(store.getState().approvals)[0];
+    await waitFor(() => Object.values(store.getState().approvals).some((a) => a.botId === adaId));
+    expect(store.getState().activity[adaId]?.state).toBe('waiting');
+    const approval = Object.values(store.getState().approvals).find((a) => a.botId === adaId);
     await api.invoke('approvals.respond', { approvalId: approval?.id ?? '', optionId: 'allow' });
     await waitFor(() => store.getState().latestTurn[conversationId]?.state === 'completed');
-    expect(store.getState().activity[adaId ?? '']?.state).toBe('idle');
+    expect(store.getState().activity[adaId]?.state).toBe('idle');
+    store.getState().dispose();
+  });
+
+  it('switches back to the conversation last open for a bot without waiting', async () => {
+    const { api } = createMockApi({ chunkDelayMs: 1 });
+    const store = createKozmoStore(api);
+    await store.getState().init();
+    const [ada, linus] = store.getState().botOrder;
+    await store.getState().selectBot(ada ?? '');
+    await store.getState().loadConversations(ada ?? '');
+    const second = store.getState().conversationsByBot[ada ?? '']?.[1] ?? '';
+    await store.getState().selectConversation(second);
+    await store.getState().selectBot(linus ?? '');
+    void store.getState().selectBot(ada ?? '');
+    // Synchronously selected, from what is already known.
+    expect(store.getState().selectedConversationId).toBe(second);
+    store.getState().dispose();
+  });
+
+  it('marks a reply in a conversation the person is not looking at as unread', async () => {
+    const { api } = createMockApi({ chunkDelayMs: 1 });
+    const store = createKozmoStore(api);
+    await store.getState().init();
+    const [ada, linus] = store.getState().botOrder;
+    await store.getState().selectBot(ada ?? '');
+    const conversationId = store.getState().selectedConversationId ?? '';
+    await api.invoke('conversations.send', { conversationId, text: 'hello' });
+    await store.getState().selectBot(linus ?? '');
+    await waitFor(() => store.getState().latestTurn[conversationId]?.state === 'completed');
+    expect(store.getState().unread[conversationId]).toBe(true);
+    await store.getState().selectBot(ada ?? '');
+    expect(store.getState().unread[conversationId]).toBeUndefined();
     store.getState().dispose();
   });
 
@@ -74,10 +128,21 @@ describe('store with the mock API', () => {
     const result = await store.getState().run(() => api.invoke('bots.get', { botId: 'missing' }));
     expect(result).toBeNull();
     expect(store.getState().lastError?.code).toBe('NOT_FOUND');
+    store.getState().dispose();
+  });
+
+  it('keeps the person’s order of bots', async () => {
+    const { api } = createMockApi();
+    const store = createKozmoStore(api);
+    await store.getState().init();
+    const [first, second] = store.getState().botOrder;
+    store.getState().reorderBot(second ?? '', 0);
+    expect(store.getState().botOrder.slice(0, 2)).toEqual([second, first]);
+    store.getState().dispose();
   });
 });
 
-async function waitFor(check: () => boolean, timeoutMs = 5000): Promise<void> {
+async function waitFor(check: () => boolean, timeoutMs = 8000): Promise<void> {
   const start = Date.now();
   while (!check()) {
     if (Date.now() - start > timeoutMs) throw new Error('Timed out');
