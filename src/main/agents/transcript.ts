@@ -405,8 +405,11 @@ export class Transcript {
             costCurrency: update.cost ? update.cost.currency.slice(0, 10) : null,
           },
         };
-      case 'session_info_update':
-        return update.title ? { title: update.title.slice(0, 200) } : {};
+      case 'session_info_update': {
+        // A conversation title is a trimmed line of 1 to 200 characters.
+        const title = update.title?.trim().slice(0, 200).trim();
+        return title ? { title } : {};
+      }
       case 'notice': {
         const level =
           update.severity === 'error'

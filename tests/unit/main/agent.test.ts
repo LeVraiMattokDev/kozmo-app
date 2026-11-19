@@ -494,6 +494,8 @@ describe('ACP client against the fake agent', () => {
     });
     const tool = items.find((i): i is ToolCallItem => i.type === 'tool-call');
     expect(must(tool).title.length).toBeLessThanOrEqual(2000);
+    // A blank title from the agent does not replace the conversation's.
+    expect((await t.call('conversations.get', { conversationId })).title).toBe('oversize');
   });
 
   it('bounds the output and the number of terminals an agent can hold', async () => {

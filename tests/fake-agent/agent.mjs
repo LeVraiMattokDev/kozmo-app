@@ -569,6 +569,7 @@ async function runPrompt(session, prompt) {
         size: 1e20,
         cost: { amount: 1, currency: 'C'.repeat(50) },
       });
+      update(session, { sessionUpdate: 'session_info_update', title: ' \n ' });
       const title = 'T'.repeat(5000);
       toolCall(session, 'oversize-1', { title, kind: 'execute', status: 'pending' });
       const response = await request('session/request_permission', {
