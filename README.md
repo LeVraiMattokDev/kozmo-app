@@ -6,8 +6,14 @@ Bots run on the AI subscriptions and accounts you already have: Claude Code, Cod
 
 Kozmo is being rebuilt from the ground up. Nothing is published yet.
 
+- [Install](docs/install.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Contributing](CONTRIBUTING.md)
+- [Releasing](docs/releasing.md)
+
+## Install
+
+Kozmo runs on Linux (deb, rpm, pacman and AppImage), Windows 10 and 11 (installer or portable zip) and macOS 12 and later (dmg), on x86-64 and arm64. Each bot's computer is a container, so you also want a container engine: Docker or Podman on Linux, Docker Desktop, OrbStack or Podman Desktop on macOS and Windows. [docs/install.md](docs/install.md) has the steps for each system, how to uninstall, and where your data lives.
 
 ## Develop
 
@@ -38,9 +44,10 @@ On Linux without a display, run the Playwright suites under `xvfb-run -a`. To ru
 ## Package
 
 ```sh
-npm run package
+npm run package                      # this platform and its default architectures
+npm run package -- --linux --arm64   # extra arguments go to electron-builder
 ```
 
-Builds unsigned installers for the current platform into `release/`: AppImage, deb and pacman on Linux, NSIS on Windows, dmg (x64 and arm64) on macOS.
+Builds unsigned installers into `release/`: AppImage, deb, rpm and pacman for x64 and arm64 on Linux (the rpm needs `rpmbuild`), NSIS installer and portable zip on Windows (one architecture per run), dmg and zip for x64 and arm64 on macOS. `packaging/smoke/run-in-containers.sh` installs and launches the Linux packages in fresh distribution containers. Signing, the release workflow and what each platform needs: [docs/releasing.md](docs/releasing.md).
 
 [MIT](LICENSE)

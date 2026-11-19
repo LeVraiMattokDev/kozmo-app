@@ -22,7 +22,7 @@ Kozmo runs on Linux (including Arch), Windows and macOS.
 | --- | --- | --- |
 | Shell | Electron | The same Chromium on every platform, so rendering speed and behaviour are identical on Arch, Windows and macOS, and the packaged app can be driven by end-to-end tests. |
 | Language | TypeScript, strict, everywhere | One language for the interface, the core and the tests. |
-| Build | electron-vite, electron-builder | AppImage, deb, pacman, NSIS and dmg from one configuration. |
+| Build | electron-vite, electron-builder | AppImage, deb, rpm, pacman, NSIS and dmg from one configuration (`electron-builder.config.mjs`; see `docs/releasing.md`). |
 | Interface | React 19, Tailwind v4 with design tokens as CSS variables, Radix primitives for dialogs, menus and popovers | Accessible behaviour from maintained primitives; all visual design is ours. |
 | State | Zustand stores fed by typed events from the core | Small, selector-based, no accidental re-renders. |
 | Agents | Agent Client Protocol (`@agentclientprotocol/sdk`) | One client for every agent instead of one hand-written adapter per vendor. |
@@ -163,7 +163,7 @@ The harness is `tests/perf/` (`npm run test:perf`; `KOZMO_PERF_ENFORCE=1` makes 
 - Unit tests (Vitest) for every module in `src/main` and `src/shared`, and for interface logic.
 - End-to-end tests (Playwright driving Electron) run the packaged app with a **fake agent** (`tests/fake-agent/`), an ACP program with scripted scenarios: streaming, thoughts, plans, tool calls, approvals, files, paths, errors, a crash, a hang. The default suite (`npm run test:e2e`) runs on Linux, Windows and macOS in CI using local computers, with the app pointed at an engine address where nothing answers, so it behaves the same with or without an engine on the machine. `npm run test:e2e:containers` (opt-in) drives the real app against Docker: preparation with progress, every scenario in an isolated computer, terminal, files, shared folders, lifecycle, each provider's sign-in up to the person's step, Podman going away and coming back, latency, and with `KOZMO_TEST_REAL_OPENCODE=1` a real conversation with OpenCode. Its engine objects are named `kozmo-test-e2e-…` and removed at the end. `KOZMO_SHOTS_DIR` makes either suite save screenshots of each flow.
 - Container tests (`npm run test:containers`, engine chosen with `KOZMO_TEST_ENGINE=docker|podman`) run against real engines: lifecycle, hardening probes, `apt-get`, persistence, shared-folder ownership, terminal, files, recovery, every fake-agent scenario inside a container, agent death when the app is killed, each real agent signed out and its sign-in up to the person's step. `KOZMO_TEST_REAL_OPENCODE=1` adds a real conversation with OpenCode's free model. CI runs them on Ubuntu with Docker. Every engine object they create is named `kozmo-test-…` and removed.
-- CI (GitHub Actions) on every push: lint, typecheck, unit tests, build, end-to-end tests on `ubuntu`, `windows`, `macos`, and in an Arch Linux container; unsigned installers are uploaded as artifacts.
+- CI (GitHub Actions) on every push: lint, typecheck, unit tests, build, end-to-end tests on `ubuntu`, `windows`, `macos`, and in an Arch Linux container; unsigned installers for every platform are built on native runners, installed and launched (Linux packages in Debian, Ubuntu, Fedora and Arch containers), and uploaded as artifacts. Releases are drafted by `.github/workflows/release.yml`.
 
 ## Layout
 
@@ -175,6 +175,8 @@ src/renderer/    interface
 computer/        the tools volume: bootstrap.sh, versions.json, one lockfile per agent
 tests/           fake agent, unit, container, end-to-end and performance tests
 docs/            this file and user-facing docs
+build/           icons (from build/icon.svg), packaging scripts and metadata
+packaging/       Arch PKGBUILD and the installers' smoke tests
 ```
 
 ## Not in the first version
