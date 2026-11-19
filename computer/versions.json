@@ -149,7 +149,11 @@
       },
       "smoke": [
         "gemini --version"
-      ]
+      ],
+      "links": {
+        "node_modules/@google/gemini-cli/bundle/vendor/ripgrep/rg-linux-{arch}": "bin/rg"
+      },
+      "linksWhy": "The npm package has no vendor/ripgrep, so Gemini CLI falls back to its slower built-in grep tool unless rg is placed where it looks."
     }
   ]
 }

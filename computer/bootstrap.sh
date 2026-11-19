@@ -79,7 +79,6 @@ for k in sys.argv[2].split('.'):
 print(json.dumps(d) if isinstance(d, (dict, list)) else d)
 PY
 }
-hash_of() { cat "$@" | sha256sum | cut -c1-16; }
 
 rm -rf "$DEST/.staging"/* 2>/dev/null || true
 
@@ -144,7 +143,9 @@ for i in $(seq 0 $((AGENT_COUNT - 1))); do
   begin "agent-$id" "$label"
   if ! wanted "$id"; then end skipped; continue; fi
   src="$SRC/agents/$id"
-  h=$(hash_of "$src/package.json" "$src/package-lock.json")
+  # The directory name hashes everything that defines the install: package.json, the lockfile and
+  # this agent's manifest entry (bins, links), so any change installs side by side.
+  h=$( (cat "$src/package.json" "$src/package-lock.json"; m "agents.$i") | sha256sum | cut -c1-16)
   dir="$DEST/agents/$id/$h"
   if [ -d "$dir/node_modules" ]; then end skipped; else
     stage="$DEST/.staging/agent-$id"
@@ -156,6 +157,12 @@ for i in $(seq 0 $((AGENT_COUNT - 1))); do
       if [ $avx2 = 1 ]; then rm -rf "$stage/node_modules/opencode-linux-x64-baseline"
       else rm -rf "$stage/node_modules/opencode-linux-x64" && mv "$stage/node_modules/opencode-linux-x64-baseline" "$stage/node_modules/opencode-linux-x64"; fi
     fi
+    # Extra links an agent needs (paths relative to the agent dir -> paths relative to DEST).
+    m "agents.$i" | python3 -c 'import json,sys; [print(k, v) for k, v in json.load(sys.stdin).get("links", {}).items()]' | while read -r rel target; do
+      rel="${rel//\{arch\}/$ARCH}"
+      mkdir -p "$(dirname "$stage/$rel")"
+      ln -sfn "$DEST/$target" "$stage/$rel"
+    done
     mkdir -p "$DEST/agents/$id"
     mv -T "$stage" "$dir"
     end done

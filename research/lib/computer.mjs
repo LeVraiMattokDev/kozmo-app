@@ -25,7 +25,6 @@ export const AGENT_ENV = [
   'DISABLE_AUTOUPDATER=1', // Claude Code
   'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
   'IS_SANDBOX=1', // Claude Code: allows bypassPermissions as root inside a sandbox
-  'PI_OFFLINE=0',
   'OPENCODE_DISABLE_AUTOUPDATE=true',
 ];
 
