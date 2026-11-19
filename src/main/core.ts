@@ -653,7 +653,12 @@ export class Core {
       'bots.archive': async ({ botId }) => {
         const bot = this.#bot(botId);
         await this.#s.agents.closeBot(botId);
-        await this.#s.computers.get(bot.computerId).stop();
+        try {
+          await this.#s.computers.get(bot.computerId).stop();
+        } catch (error) {
+          // A computer whose engine is gone is not running anyway.
+          if (!(error instanceof KozmoError && error.code === 'ENGINE_MISSING')) throw error;
+        }
         const next = { ...bot, archivedAt: Date.now(), updatedAt: Date.now() };
         this.#s.store.updateBot(next);
         this.#emitBot(next);
