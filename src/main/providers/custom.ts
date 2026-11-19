@@ -20,4 +20,8 @@ export const customProvider: ProviderManifest = {
   defaultModel: null,
   modelSelection: { kind: 'session-config' },
   instructions: { kind: 'system-prompt' },
+  runtimes: null,
+  worksWithoutSignIn: true,
+  acpApiKeyAuthentication: false,
+  notSignedInHint: 'Sign the agent program in on its own, then try again.',
 };

@@ -2,7 +2,8 @@ import type { ProviderManifest } from '../../shared/model';
 
 /**
  * The scripted agent in `tests/fake-agent/`. Development builds and tests only. It runs with
- * Electron's own Node, so nothing needs to be installed.
+ * Electron's own Node on a local computer; in a container computer Kozmo copies it into the
+ * computer and runs it with the tools volume's Node.js.
  */
 export const fakeProvider: ProviderManifest = {
   id: 'fake',
@@ -12,7 +13,7 @@ export const fakeProvider: ProviderManifest = {
   homepage: null,
   agentPackage: null,
   developmentOnly: true,
-  computerKinds: ['local'],
+  computerKinds: ['local', 'container'],
   install: [],
   start: { command: '${node}', args: ['${fakeAgent}'], env: { ELECTRON_RUN_AS_NODE: '1' } },
   signIn: [{ method: 'local-login', check: null }],
@@ -23,4 +24,8 @@ export const fakeProvider: ProviderManifest = {
   defaultModel: 'fake-small',
   modelSelection: { kind: 'session-config' },
   instructions: { kind: 'system-prompt' },
+  runtimes: null,
+  worksWithoutSignIn: true,
+  acpApiKeyAuthentication: false,
+  notSignedInHint: 'The fake agent needs no sign-in.',
 };
