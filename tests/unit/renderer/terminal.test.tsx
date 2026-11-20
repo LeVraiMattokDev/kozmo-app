@@ -27,7 +27,7 @@ vi.mock('@xterm/addon-fit', () => ({
     fit(): void {}
   },
 }));
-vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }));
+vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: function WebLinksAddon() {} }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 vi.mock('../../../src/renderer/ui/computer/xtermTheme', () => ({
   terminalTheme: () => ({}),
@@ -37,11 +37,11 @@ vi.mock('../../../src/renderer/ui/computer/xtermTheme', () => ({
 }));
 
 afterEach(cleanup);
-globalThis.ResizeObserver ??= class {
+globalThis.ResizeObserver = class {
   observe(): void {}
   unobserve(): void {}
   disconnect(): void {}
-} as unknown as typeof ResizeObserver;
+};
 
 describe('terminal tab', () => {
   it('closes a session that finishes opening after the tab is gone', async () => {
