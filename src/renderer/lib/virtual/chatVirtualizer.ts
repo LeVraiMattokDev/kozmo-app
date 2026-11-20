@@ -260,7 +260,7 @@ class Controller<R extends VirtualRow> {
         (this.scrollTop > previous && this.scrollTop >= max - BOTTOM_SLACK)
       )
         this.setPinned(true);
-    } else if (this.pinned && this.scrollTop < max - BOTTOM_SLACK * 3) {
+    } else if (this.scrollTop < max - BOTTOM_SLACK * 3) {
       // Content that just got shorter (an answered approval folding up) clamps scrollTop before
       // its new height is measured. Only a person scrolling away unpins, so check the live
       // height in this rare case before deciding.
