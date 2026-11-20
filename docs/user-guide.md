@@ -54,7 +54,8 @@ Open **Connections**. Each provider lists the ways it can connect, what each one
 | Gemini CLI | Google account: choose "Sign in with Google", follow the link and paste the code. | Gemini |
 
 - Signing in with a subscription runs the provider's own sign-in program in a short-lived container, so it needs the container engine. Cancelling leaves nothing behind.
-- Keys and tokens are kept encrypted in your system keychain and only given to that provider's agent. On Linux without a keyring, Kozmo refuses to store them rather than keep them in plain text.
+- Keys and sign-ins are kept encrypted on your machine and only given to that provider's agent: in your system keychain, or, on a Linux desktop without one, with a key file only your account can read.
+- Signing in with a subscription shows steps instead of a terminal for Claude Code, Codex and Gemini CLI: open the page, then paste the code it gives you (or type the code Kozmo shows). OpenCode and Pi first ask which account to use, so their terminal is shown; paste into it with Ctrl+V or a right click.
 - A connection reads "Signed in, not verified yet" until a bot has answered with it: no provider can check a sign-in without using it.
 - A bot on this machine can also use the agent's own sign-in there ("Already signed in on this machine").
 - Disconnect removes the credential everywhere, including every bot's computer.

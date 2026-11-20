@@ -29,7 +29,7 @@ An AppImage cannot install anything. On Ubuntu 23.10 and later it therefore star
 
 **Wayland and X11.** Kozmo uses Wayland natively in a Wayland session and X11 otherwise; nothing to configure. If its window does not appear in a Wayland session, start it with `kozmo --ozone-platform=x11` to use XWayland instead, and tell us.
 
-**Saved keys.** Kozmo keeps API keys and tokens in your desktop's keychain: GNOME Keyring (`gnome-keyring`) or KWallet. Desktop installations of GNOME and KDE have one; on a minimal window manager, install `gnome-keyring` and start it with your session.
+**Saved keys.** Kozmo keeps API keys and sign-ins in your desktop's keychain when it has one: GNOME Keyring (`gnome-keyring`) or KWallet. On a desktop without a keychain service (a minimal window manager), it encrypts them with a key file only your account can read (`secrets.key` in Kozmo's data folder), and Connections says so. Installing a keychain later does not move what is already stored; disconnect and connect again to move it.
 
 **Uninstall.** `sudo apt purge kozmo`, `sudo dnf remove kozmo` or `sudo pacman -R kozmo`; for an AppImage, delete the file. This removes the app, not your data (see [where your data lives](#where-your-data-lives)).
 
@@ -69,7 +69,7 @@ Your bots, conversations, settings and logs are kept in one folder, which uninst
 | Windows | `%APPDATA%\Kozmo` |
 | macOS | `~/Library/Application Support/Kozmo` |
 
-Delete that folder to remove them. Saved API keys are stored there encrypted with your system keychain.
+Delete that folder to remove them. Saved API keys and sign-ins are stored there encrypted, with your system keychain or with the key file next to them.
 
 Each bot's computer lives in your container engine, not in that folder: a container named `kozmo-…` and volumes for its home folder and tools. To remove them all, quit Kozmo and run (with `podman` in place of `docker` if you use Podman):
 
