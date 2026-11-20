@@ -37,7 +37,7 @@ const stateLabel: Record<TurnState, string> = {
 type Block =
   | { kind: 'none' }
   | { kind: 'disconnected'; provider: string; ways: string }
-  | { kind: 'engine-missing'; message: string }
+  | { kind: 'engine-missing'; title: string; message: string }
   | { kind: 'not-installed'; provider: string; hint: string | null }
   | { kind: 'checking'; provider: string }
   | { kind: 'computer-busy'; label: string }
@@ -191,7 +191,7 @@ export function Composer({
           <Callout
             tone="warning"
             className="mb-2"
-            title="The container engine is not running"
+            title={block.title}
             action={
               <Button
                 size="sm"
@@ -319,6 +319,7 @@ function computeBlock(s: KozmoState, botId: string, conversationId: string | nul
   if (kind === 'container' && (s.engine?.state === 'missing' || s.engine?.state === 'error'))
     return {
       kind: 'engine-missing',
+      title: s.engineSeen ? 'The container engine stopped' : 'No container engine found',
       message: s.engineSeen
         ? `The container engine stopped, so ${possessive(bot.name)} computer is out of reach. Start it again; Kozmo reconnects by itself.`
         : `${bot.name} works in an isolated computer, which needs a container engine. ${s.engine.error?.message ?? ''}`.trim(),

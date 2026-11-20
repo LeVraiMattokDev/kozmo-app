@@ -182,4 +182,11 @@ describe('review fixes', () => {
     fireEvent.click(retry);
     await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
   });
+
+  it('tells a missing container engine from a stopped one in the message box', async () => {
+    await renderApp({ engine: 'missing' });
+    await screen.findByText(/Two of them raised prices this month/);
+    expect(await screen.findAllByText('No container engine found')).not.toHaveLength(0);
+    expect(screen.queryByText('The container engine is not running')).toBeNull();
+  });
 });
