@@ -30,7 +30,14 @@ import { Callout } from '../primitives/States';
 import { Markdown } from './Markdown';
 import { toolIcons } from './ToolCalls';
 
-export function AuthorLine({ botId, createdAt }: { botId: string; createdAt: number }) {
+/** The bot's name above what it says. Memoised: its message re-renders on every streamed chunk. */
+export const AuthorLine = memo(function AuthorLine({
+  botId,
+  createdAt,
+}: {
+  botId: string;
+  createdAt: number;
+}) {
   const bot = useKozmo((s) => s.bots[botId]);
   if (!bot) return null;
   return (
@@ -40,7 +47,7 @@ export function AuthorLine({ botId, createdAt }: { botId: string; createdAt: num
       <span className="text-2xs text-fg-3 tnum">{formatTime(createdAt)}</span>
     </div>
   );
-}
+});
 
 export const ItemView = memo(function ItemView({
   conversationId,
