@@ -42,6 +42,8 @@ interface UiState {
   panelOpen: boolean;
   panelWidth: number;
   panelTab: ComputerTab;
+  /** The computer's screen takes the whole window. */
+  screenFull: boolean;
   paletteOpen: boolean;
   shortcutsOpen: boolean;
   conversationsOpen: boolean;
@@ -64,6 +66,7 @@ interface UiState {
   setPanelOpen: (open: boolean) => void;
   setPanelWidth: (width: number) => void;
   setPanelTab: (tab: ComputerTab) => void;
+  setScreenFull: (full: boolean) => void;
   openComputer: (tab?: ComputerTab) => void;
   setPaletteOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
@@ -92,6 +95,7 @@ export const useUi = create<UiState>()((set, get) => ({
   panelOpen: readPref('panelOpen', false, isBoolean),
   panelWidth: readPref('panelWidth', PANEL.default, isNumber),
   panelTab: readPref('panelTab', 'activity', isTab),
+  screenFull: false,
   paletteOpen: false,
   shortcutsOpen: false,
   conversationsOpen: false,
@@ -122,6 +126,7 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ panelWidth });
     writePref('panelWidth', panelWidth);
   },
+  setScreenFull: (screenFull) => set({ screenFull }),
   setPanelTab: (panelTab) => {
     set({ panelTab });
     writePref('panelTab', panelTab);

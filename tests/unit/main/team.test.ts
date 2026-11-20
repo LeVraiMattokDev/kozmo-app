@@ -284,10 +284,10 @@ describe('the team', () => {
     expect(t.events.of('routine.removed')).toHaveLength(1);
   });
 
-  it('runs a routine when its time has come', async () => {
-    let now = Date.now();
+  it('runs a routine by the clock and plans its next run', async () => {
     const t = setup();
     const ada = await createFakeBot(t, { name: 'Ada' });
+    const before = Date.now();
     const routine = await t.call('routines.create', {
       botId: ada.botId,
       name: 'Check',
@@ -295,16 +295,28 @@ describe('the team', () => {
       schedule: { kind: 'interval', minutes: 5 },
       enabled: true,
     });
-    expect(routine.nextRunAt).toBeGreaterThan(now);
-    // Its time comes: the clock of the test moves the routine, not the wall clock.
-    now = routine.nextRunAt ?? now;
+    expect(routine.nextRunAt).toBeGreaterThanOrEqual(before + 5 * 60_000);
+    // What the clock does when the time has come.
     const due = t.core.team().runRoutine(routine.id, 'clock');
     expect(due.lastStatus).toBe('running');
-    expect(due.nextRunAt).toBeGreaterThan(now);
+    expect(due.lastRunAt).toBeGreaterThanOrEqual(before);
+    expect(due.nextRunAt).toBeGreaterThanOrEqual((due.lastRunAt ?? 0) + 5 * 60_000);
     await t.events.waitFor(
       () => t.events.of('routine.changed').some((e) => e.routine.lastStatus === 'completed'),
       15_000,
       'the routine to finish',
+    );
+    // A run that finds the bot still busy with the last one is put off, not piled up.
+    const busy = t.core.team().runRoutine(routine.id, 'clock');
+    expect(busy.lastStatus).toBe('running');
+    const again = t.core.team().runRoutine(routine.id, 'clock');
+    expect(again.nextRunAt).toBeLessThan(Date.now() + 2 * 60_000);
+    await t.events.waitFor(
+      () =>
+        t.events.of('routine.changed').filter((e) => e.routine.lastStatus === 'completed').length >=
+        2,
+      15_000,
+      'the second run to finish',
     );
   });
 

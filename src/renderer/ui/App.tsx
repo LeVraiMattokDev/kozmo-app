@@ -197,6 +197,7 @@ function Frame() {
   const [panelMounted, setPanelMounted] = useState(panelOpen);
   if (panelOpen && !panelMounted) setPanelMounted(true);
   const panelVisible = panelOpen && view === 'chat' && selectedBotId !== null;
+  const screenFull = useUi((s) => s.screenFull) && panelVisible;
 
   const railPx = collapsed ? RAIL.collapsed : railWidth;
 
@@ -248,13 +249,17 @@ function Frame() {
           aria-label="Computer"
           hidden={!panelVisible}
           className={
-            overlayPanel
-              ? 'anim-panel-in absolute top-0 right-0 bottom-0 z-30 border-l border-line bg-rail shadow-(--shadow-pop)'
-              : 'anim-panel-in relative h-full shrink-0 border-l border-line bg-rail [contain:layout_paint]'
+            screenFull
+              ? 'fixed inset-0 z-30 bg-rail'
+              : overlayPanel
+                ? 'anim-panel-in absolute top-0 right-0 bottom-0 z-30 border-l border-line bg-rail shadow-(--shadow-pop)'
+                : 'anim-panel-in relative h-full shrink-0 border-l border-line bg-rail [contain:layout_paint]'
           }
-          style={{
-            width: overlayPanel ? `min(${panelWidth}px, calc(100vw - 72px))` : panelWidth,
-          }}
+          style={
+            screenFull
+              ? undefined
+              : { width: overlayPanel ? `min(${panelWidth}px, calc(100vw - 72px))` : panelWidth }
+          }
         >
           <Resizer
             label="Resize the computer panel"

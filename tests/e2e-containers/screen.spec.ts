@@ -45,6 +45,11 @@ test('the screen of an isolated computer turns on, shows its desktop and takes t
   const dataDir = newDataDir();
   try {
     const { app, page } = await launch({ dataDir, engine: 'host', env });
+    // What goes wrong while drawing the screen is said in the interface's console.
+    page.on('console', (message) => {
+      if (message.type() === 'error') console.log(`[interface] ${message.text()}`);
+    });
+    page.on('pageerror', (error) => console.log(`[interface] ${error.message}`));
     await createBot(page, 'Screeny', 'full', { kind: 'container' });
     const panel = await openComputer(page, 'Screen');
     await expect(panel.getByText('Screeny’s screen')).toBeVisible();
@@ -52,7 +57,7 @@ test('the screen of an isolated computer turns on, shows its desktop and takes t
     await panel.getByTestId('screen-start').click();
     // The first time installs the desktop in the computer.
     const screen = panel.getByTestId('screen');
-    await expect(screen).toBeVisible({ timeout: 20 * 60_000 });
+    await expect(screen).toBeVisible({ timeout: 10 * 60_000 });
     await expect.poll(() => coloursOnScreen(page), { timeout: 120_000 }).toBeGreaterThan(8);
     await page.waitForTimeout(4000);
     await shot(page, 'c51-screen-watching');
@@ -102,7 +107,15 @@ test('the screen of an isolated computer turns on, shows its desktop and takes t
 
     // The whole window, and back.
     await screen.getByRole('button', { name: 'You are in control' }).click();
+    const geometry = (): string => inComputer('DISPLAY=:1 xdotool getdisplaygeometry');
+    expect(geometry()).toBe('1280 800');
     await screen.getByRole('button', { name: 'Full window' }).click();
+    // The screen covers the window, and the desktop takes its size.
+    const window = page.viewportSize() ?? { width: 1280, height: 720 };
+    await expect
+      .poll(async () => (await screen.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(window.width - 4);
+    await expect.poll(geometry, { timeout: 20_000 }).not.toBe('1280 800');
     await page.waitForTimeout(1500);
     await shot(page, 'c53-screen-full');
     await screen.getByRole('button', { name: 'Back to the panel' }).click();

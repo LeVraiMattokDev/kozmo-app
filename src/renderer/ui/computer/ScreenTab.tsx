@@ -1,4 +1,6 @@
-import RFB, { type RfbChannel } from '@novnc/novnc/lib/rfb';
+import type RFB from '@novnc/novnc/lib/rfb';
+import type { RfbChannel } from '@novnc/novnc/lib/rfb';
+import * as rfbModule from '@novnc/novnc/lib/rfb';
 import {
   Eye,
   Maximize2,
@@ -14,8 +16,21 @@ import type { Computer, DesktopStatus } from '../../../shared/model';
 import { asUserError } from '../../lib/errors';
 import { cx } from '../../lib/format';
 import { useApi } from '../../store/store';
+import { useUi } from '../../store/ui';
 import { Button, IconButton, Spinner } from '../primitives/Button';
 import { Callout, EmptyState } from '../primitives/States';
+
+/**
+ * The client's class. The package is CommonJS: depending on how it was bundled, the class is
+ * the module's default export or the default export of that.
+ */
+const RfbClient = ((): typeof RFB => {
+  let candidate: unknown = rfbModule;
+  for (let depth = 0; depth < 3 && typeof candidate !== 'function'; depth++)
+    candidate = (candidate as { default?: unknown } | null)?.default;
+  if (typeof candidate !== 'function') throw new Error('The screen viewer did not load.');
+  return candidate as typeof RFB;
+})();
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -134,7 +149,8 @@ export default function ScreenTab({
   const [status, setStatus] = useState<DesktopStatus | null>(null);
   const [error, setError] = useState<UserError | null>(null);
   const [control, setControl] = useState(false);
-  const [full, setFull] = useState(false);
+  const full = useUi((s) => s.screenFull);
+  const setFull = useUi((s) => s.setScreenFull);
   const [lost, setLost] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const holder = useRef<HTMLDivElement>(null);
@@ -166,12 +182,10 @@ export default function ScreenTab({
   useEffect(() => {
     const target = holder.current;
     if (!running || !active || !target) return;
-    const rfb = new RFB(target, new ScreenChannel(api, computerId), { shared: true });
+    const rfb = new RfbClient(target, new ScreenChannel(api, computerId), { shared: true });
     rfb.scaleViewport = true;
-    rfb.resizeSession = true;
     rfb.focusOnClick = true;
     rfb.background = 'transparent';
-    rfb.viewOnly = true;
     client.current = rfb;
     const onLost = (): void => setLost(true);
     rfb.addEventListener('disconnect', onLost);
@@ -187,13 +201,23 @@ export default function ScreenTab({
     };
   }, [api, computerId, running, active, attempt]);
 
+  // Watching: the picture ignores the pointer and the keyboard. In control: they go to the screen.
   useEffect(() => {
     const rfb = client.current;
     if (!rfb) return;
-    rfb.viewOnly = !control;
     if (control) rfb.focus();
     else rfb.blur();
   }, [control, running, active, attempt]);
+
+  // In the whole window the desktop takes the window's size; in the panel it is scaled to fit,
+  // so its text stays a readable size once enlarged.
+  useEffect(() => {
+    const rfb = client.current;
+    if (rfb) rfb.resizeSession = full;
+  }, [full, running, active, attempt]);
+
+  // Leaving the screen (another tab, another bot, the panel closed) gives the window back.
+  useEffect(() => () => setFull(false), [setFull]);
 
   // Escape leaves the full window, but only when the person is not typing into the screen.
   useEffect(() => {
@@ -203,7 +227,7 @@ export default function ScreenTab({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [full, control]);
+  }, [full, control, setFull]);
 
   const call = useCallback(
     (name: 'computers.desktop.start' | 'computers.desktop.stop') => {
@@ -270,7 +294,7 @@ export default function ScreenTab({
 
   return (
     <div
-      className={cx('flex min-h-0 flex-col bg-rail', full ? 'fixed inset-0 z-30' : 'h-full')}
+      className={cx('flex min-h-0 flex-col bg-rail', full ? 'absolute inset-0 z-10' : 'h-full')}
       data-testid="screen"
       data-control={control}
     >
@@ -294,7 +318,7 @@ export default function ScreenTab({
         <IconButton
           label={full ? 'Back to the panel' : 'Full window'}
           size="sm"
-          onClick={() => setFull((on) => !on)}
+          onClick={() => setFull(!full)}
         >
           {full ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
         </IconButton>
