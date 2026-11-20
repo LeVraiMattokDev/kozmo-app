@@ -351,6 +351,8 @@ function Approval({ item }: { item: ApprovalRequestItem }) {
 function Notice({ item }: { item: NoticeItem }) {
   const actions = useActions();
   const api = useApi();
+  const toastError = useUi((s) => s.toastError);
+  const [resending, setResending] = useState(false);
   const computerId = useKozmo((s) => {
     const conversation = s.conversations[item.conversationId];
     const bot = conversation ? s.bots[conversation.botId] : undefined;
@@ -408,14 +410,18 @@ function Notice({ item }: { item: NoticeItem }) {
       action = (
         <Button
           size="sm"
-          onClick={() =>
-            void api
+          pending={resending}
+          onClick={() => {
+            if (resending) return;
+            setResending(true);
+            api
               .invoke('conversations.send', {
                 conversationId: item.conversationId,
                 text: lastUserText,
               })
-              .catch(() => undefined)
-          }
+              .catch((error: unknown) => toastError(asUserError(error)))
+              .finally(() => setResending(false));
+          }}
         >
           Send again
         </Button>

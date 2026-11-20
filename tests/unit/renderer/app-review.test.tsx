@@ -167,4 +167,19 @@ describe('review fixes', () => {
     fireEvent.keyDown(bots[bots.length - 1] as HTMLElement, { key: 'Home' });
     expect(document.activeElement).toBe(bots[0]);
   });
+
+  it('says why Send again did not work', async () => {
+    const { api, store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    const conversationId = store.getState().selectedConversationId ?? '';
+    await act(() => api.invoke('conversations.send', { conversationId, text: 'crash now' }));
+    const retry = await screen.findByRole('button', { name: 'Send again' }, { timeout: 8000 });
+    const invoke = api.invoke.bind(api);
+    api.invoke = ((name: string, input: unknown) =>
+      name === 'conversations.send'
+        ? Promise.reject(new Error('offline'))
+        : invoke(name as never, input as never)) as typeof api.invoke;
+    fireEvent.click(retry);
+    await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
+  });
 });
