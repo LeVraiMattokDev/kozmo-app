@@ -648,6 +648,15 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
         for (const name of Object.keys(handlers) as (keyof EventHandlers)[]) {
           unsubscribers.push(api.on(name, handlers[name] as never));
         }
+        // A reply that ended while the window was hidden is read once the person is back on it.
+        if (typeof document !== 'undefined') {
+          const onVisible = (): void => {
+            const selected = get().selectedConversationId;
+            if (document.visibilityState === 'visible' && selected) markRead(selected);
+          };
+          document.addEventListener('visibilitychange', onVisible);
+          unsubscribers.push(() => document.removeEventListener('visibilitychange', onVisible));
+        }
         const appInfo = await api.invoke('app.info', {});
         if (appInfo.startupError) {
           set({ appInfo, ready: true });
