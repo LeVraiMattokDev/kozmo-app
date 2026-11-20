@@ -17,3 +17,11 @@ describe('plain display of program output', () => {
     expect(cleanLabel('Edit /root/a\nb.txt')).toBe('Edit /root/a b.txt');
   });
 });
+
+describe('bot prose', () => {
+  it('drops escape sequences and control characters before parsing', async () => {
+    const { parseMarkdown } = await import('../../../src/renderer/lib/markdown/parse');
+    const parsed = parseMarkdown('ansi-prose', 'Hi \u001b[31mred\u001b[0m\u0007 there');
+    expect([...parsed.stable, ...parsed.tail].map((t) => t.raw).join('')).toBe('Hi red there');
+  });
+});

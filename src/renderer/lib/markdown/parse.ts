@@ -6,6 +6,7 @@
  * components skip rendering) and only the tail is parsed again when text arrives.
  */
 import { Lexer, type Token } from 'marked';
+import { stripAnsi } from '../ansi';
 
 export interface ParsedMarkdown {
   text: string;
@@ -21,8 +22,13 @@ const MAX_ENTRIES = 800;
 const cache = new Map<string, ParsedMarkdown>();
 
 function normalise(text: string): string {
-  return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
+  const lines = text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
+  // Escape sequences and control characters are never meant to be read in prose.
+  return unprintable.test(lines) ? stripAnsi(lines) : lines;
 }
+
+// eslint-disable-next-line no-control-regex -- matching control characters is the point.
+const unprintable = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
 
 function lex(source: string): Token[] {
   return Lexer.lex(source, options);
