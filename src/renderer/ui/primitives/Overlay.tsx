@@ -2,10 +2,28 @@ import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useUi } from '../../store/ui';
 import { cx } from '../../lib/format';
 import { Button, IconButton, Kbd } from './Button';
 import { Input } from './Form';
+
+function rememberFocus(returnTo: RefObject<HTMLElement | null>): void {
+  const previous = document.activeElement;
+  returnTo.current = previous instanceof HTMLElement ? previous : null;
+}
+
+/**
+ * Radix returns focus only to a `Dialog.Trigger`, and these dialogs are opened from code: focus
+ * goes back to where it was, or to the message box when that is gone (the command palette).
+ */
+function restoreFocus(event: Event, returnTo: RefObject<HTMLElement | null>): void {
+  event.preventDefault();
+  const target = returnTo.current;
+  returnTo.current = null;
+  if (target?.isConnected && target !== document.body) target.focus();
+  else useUi.getState().focusComposer();
+}
 
 /** A modal dialog: focus is trapped inside and returns to the trigger on close. */
 export function Modal({
@@ -31,6 +49,7 @@ export function Modal({
   hideClose?: boolean;
   onOpenAutoFocus?: (event: Event) => void;
 }) {
+  const returnTo = useRef<HTMLElement | null>(null);
   const width = {
     sm: 'max-w-[420px]',
     md: 'max-w-[520px]',
@@ -42,9 +61,28 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="kz-overlay fixed inset-0 z-40 bg-(--scrim)" />
         <Dialog.Content
-          onOpenAutoFocus={onOpenAutoFocus}
+          onOpenAutoFocus={(event) => {
+            rememberFocus(returnTo);
+            if (onOpenAutoFocus) {
+              onOpenAutoFocus(event);
+              return;
+            }
+            // With nothing to fill in, the dialog itself takes focus: focusing its close button
+            // would open that button's tooltip, and Escape would close the tooltip first.
+            const content = event.currentTarget;
+            if (
+              content instanceof HTMLElement &&
+              !content.querySelector(
+                'input, textarea, select, button:not([data-dialog-close]), a[href], [tabindex="0"]',
+              )
+            ) {
+              event.preventDefault();
+              content.focus();
+            }
+          }}
+          onCloseAutoFocus={(event) => restoreFocus(event, returnTo)}
           className={cx(
-            'kz-pop fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-clip rounded-xl border border-line bg-raised shadow-(--shadow-pop)',
+            'kz-pop fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-48px)] focus:outline-none w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-clip rounded-xl border border-line bg-raised shadow-(--shadow-pop)',
             width,
             className,
           )}
@@ -73,7 +111,12 @@ export function Modal({
           ) : null}
           {hideClose ? null : (
             <Dialog.Close asChild>
-              <IconButton label="Close" size="sm" className="absolute top-4 right-4">
+              <IconButton
+                label="Close"
+                size="sm"
+                className="absolute top-4 right-4"
+                data-dialog-close
+              >
                 <X size={16} aria-hidden />
               </IconButton>
             </Dialog.Close>
@@ -110,6 +153,7 @@ export function Confirm({
   children?: ReactNode;
 }) {
   const [typed, setTyped] = useState('');
+  const returnTo = useRef<HTMLElement | null>(null);
   const [pending, setPending] = useState(false);
   const ready = confirmText === undefined || typed.trim() === confirmText;
   const confirm = async (): Promise<void> => {
@@ -131,7 +175,11 @@ export function Confirm({
     >
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="kz-overlay fixed inset-0 z-50 bg-(--scrim)" />
-        <AlertDialog.Content className="kz-pop fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line bg-raised p-6 shadow-(--shadow-pop)">
+        <AlertDialog.Content
+          onOpenAutoFocus={() => rememberFocus(returnTo)}
+          onCloseAutoFocus={(event) => restoreFocus(event, returnTo)}
+          className="kz-pop fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line bg-raised p-6 shadow-(--shadow-pop)"
+        >
           <AlertDialog.Title className="text-lg font-semibold tracking-[-0.01em] text-fg">
             {title}
           </AlertDialog.Title>

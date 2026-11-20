@@ -122,4 +122,37 @@ describe('review fixes', () => {
     expect(view?.textContent).toContain('works in a folder on this machine');
     expect(view?.textContent).not.toContain('its own computer');
   });
+
+  it('closes the shortcuts dialog with one Escape and gives focus back', async () => {
+    const { store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    const conversationId = store.getState().selectedConversationId ?? '';
+    const input = document.querySelector<HTMLTextAreaElement>(
+      `[data-conversation="${conversationId}"] [data-testid="composer-input"]`,
+    );
+    if (!input) throw new Error('No composer');
+    input.focus();
+    act(() => useUi.getState().setShortcutsOpen(true));
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement?.getAttribute('aria-label')).not.toBe('Close');
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+
+  it('gives focus to the message box when a dialog opened from the palette closes', async () => {
+    const { store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    const conversationId = store.getState().selectedConversationId ?? '';
+    act(() => useUi.getState().setEditor({ mode: 'create' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New bot' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(
+        document.activeElement?.closest(`[data-conversation="${conversationId}"]`),
+      ).not.toBeNull(),
+    );
+  });
 });
