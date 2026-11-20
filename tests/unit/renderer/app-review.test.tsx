@@ -155,4 +155,16 @@ describe('review fixes', () => {
       ).not.toBeNull(),
     );
   });
+
+  it('moves between bots of the team with the arrow keys', async () => {
+    await renderApp();
+    const bots = await screen.findAllByTestId('bot-item');
+    bots[0]?.focus();
+    fireEvent.keyDown(bots[0] as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(bots[1]);
+    fireEvent.keyDown(bots[1] as HTMLElement, { key: 'End' });
+    expect(document.activeElement).toBe(bots[bots.length - 1]);
+    fireEvent.keyDown(bots[bots.length - 1] as HTMLElement, { key: 'Home' });
+    expect(document.activeElement).toBe(bots[0]);
+  });
 });

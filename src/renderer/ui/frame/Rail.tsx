@@ -188,6 +188,24 @@ const BotRow = memo(function BotRow({
   const current = selected && view === 'chat';
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    // Up and Down move between bots, Home and End to the first and the last.
+    if (!event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      const order = store.getState().botOrder;
+      const target =
+        event.key === 'ArrowUp'
+          ? order[index - 1]
+          : event.key === 'ArrowDown'
+            ? order[index + 1]
+            : event.key === 'Home'
+              ? order[0]
+              : event.key === 'End'
+                ? order[order.length - 1]
+                : undefined;
+      if (target === undefined) return;
+      event.preventDefault();
+      document.querySelector<HTMLElement>(`[data-bot-id="${target}"]`)?.focus();
+      return;
+    }
     if (!event.altKey || !event.shiftKey) return;
     if (event.key === 'ArrowUp' && index > 0) reorder(botId, index - 1);
     else if (event.key === 'ArrowDown' && index < count - 1) reorder(botId, index + 1);
