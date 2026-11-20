@@ -15,6 +15,7 @@ import {
 import { parseMarkdown } from '../lib/markdown/parse';
 import { PANEL, RAIL, useUi } from '../store/ui';
 import { ActionsContext, createActions } from './actions';
+import { QueueSenders } from './conversation/Composer';
 import { Workspace } from './conversation/Workspace';
 import { GlobalShortcuts } from './frame/GlobalShortcuts';
 import { KozmoMark } from './frame/Logo';
@@ -205,6 +206,7 @@ function Frame() {
       className="flex h-full overflow-hidden bg-bg text-fg"
     >
       <GlobalShortcuts />
+      <QueueSenders />
       <aside className="relative h-full shrink-0" style={{ width: railPx }} aria-label="Sidebar">
         <Rail collapsed={collapsed} macInset={macInset} />
         {collapsed ? null : (

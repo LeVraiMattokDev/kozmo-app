@@ -25,6 +25,8 @@ export interface QueuedMessage {
   id: number;
   text: string;
   queuedAt: number;
+  /** Set when sending it failed: it waits for the person to send it again. */
+  failed?: boolean;
 }
 
 const isTab = (value: unknown): value is ComputerTab =>
@@ -71,6 +73,8 @@ interface UiState {
   dismissToast: (id: number) => void;
   enqueue: (conversationId: string, text: string) => void;
   dequeue: (conversationId: string, id: number) => QueuedMessage | null;
+  /** Puts back, first in line and paused, a message that could not be sent. */
+  requeueFailed: (conversationId: string, message: QueuedMessage) => void;
   focusComposer: () => void;
   focusApproval: () => void;
 }
@@ -159,6 +163,13 @@ export const useUi = create<UiState>()((set, get) => ({
       }));
     return found;
   },
+  requeueFailed: (conversationId, message) =>
+    set((s) => ({
+      queues: {
+        ...s.queues,
+        [conversationId]: [{ ...message, failed: true }, ...(s.queues[conversationId] ?? [])],
+      },
+    })),
   focusComposer: () => set((s) => ({ composerFocus: s.composerFocus + 1 })),
   focusApproval: () => set((s) => ({ approvalFocus: s.approvalFocus + 1 })),
 }));

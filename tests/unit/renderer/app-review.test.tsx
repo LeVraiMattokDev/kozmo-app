@@ -28,6 +28,16 @@ async function renderApp(options: Parameters<typeof createMockApi>[0] = {}) {
 }
 
 describe('review fixes', () => {
+  it('keeps Ctrl+digit from switching bots behind an open dialog', async () => {
+    const { store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    const first = store.getState().selectedBotId;
+    act(() => useUi.getState().setEditor({ mode: 'create' }));
+    await screen.findByRole('dialog', { name: 'New bot' });
+    fireEvent.keyDown(window, { key: '2', code: 'Digit2', ctrlKey: true });
+    expect(store.getState().selectedBotId).toBe(first);
+  });
+
   it('makes one conversation when New conversation is pressed twice at once', async () => {
     const { api } = createMockApi({ chunkDelayMs: 1 });
     const store = createKozmoStore(api);
@@ -73,4 +83,26 @@ describe('review fixes', () => {
     );
   });
 
+  it('sends a queued message when the turn ends even while Settings is open', async () => {
+    const { api, store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    const conversationId = store.getState().selectedConversationId ?? '';
+    act(() => useUi.getState().setView('settings'));
+    await act(() => api.invoke('conversations.send', { conversationId, text: 'hello' }));
+    act(() => useUi.getState().enqueue(conversationId, 'after that, this'));
+    await waitFor(
+      async () => {
+        const page = await api.invoke('conversations.items', {
+          conversationId,
+          beforeSeq: null,
+          limit: 50,
+        });
+        expect(
+          page.items.some((i) => i.type === 'user-message' && i.text === 'after that, this'),
+        ).toBe(true);
+      },
+      { timeout: 10_000 },
+    );
+    expect(useUi.getState().queues[conversationId] ?? []).toHaveLength(0);
+  });
 });

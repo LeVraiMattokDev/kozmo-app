@@ -172,7 +172,7 @@ export function Composer({
   return (
     <div className="shrink-0 px-6 pb-4">
       <div className="mx-auto w-full max-w-reading">
-        {conversationId ? <Queue conversationId={conversationId} botId={botId} /> : null}
+        {conversationId ? <Queue conversationId={conversationId} /> : null}
         {block.kind === 'disconnected' ? (
           <Callout
             tone="warning"
@@ -394,46 +394,78 @@ function ComposerStatus({
   );
 }
 
-/** Messages waiting to be sent, above the box. Sent one at a time as turns end. */
-function Queue({ conversationId, botId }: { conversationId: string; botId: string }) {
+/** Conversations whose queued message is on its way, so it is never sent twice. */
+const sendingQueues = new Set<string>();
+
+/** The queue of one conversation and whether its first message waits for the person. */
+function useQueue(conversationId: string) {
   const queue = useUi((s) => s.queues[conversationId]);
-  const dequeue = useUi((s) => s.dequeue);
-  const toastError = useUi((s) => s.toastError);
-  const api = useApi();
   const turnState = useKozmo((s) => s.latestTurn[conversationId]?.state ?? null);
   const turnEndedAt = useKozmo((s) => s.latestTurn[conversationId]?.endedAt ?? null);
   const computerBusy = useKozmo((s) => {
-    const bot = s.bots[botId];
+    const bot = s.bots[s.conversations[conversationId]?.botId ?? ''];
     const state = bot ? s.computers[bot.computerId]?.state : undefined;
     return state === 'creating' || state === 'starting';
   });
   const busy = turnState !== null && !isTurnFinished(turnState);
   const first = queue?.[0];
+  // After a stop or a failure, or a send that failed, the next message waits to be sent by hand.
   const paused =
-    first !== undefined &&
-    (turnState === 'cancelled' || turnState === 'failed') &&
-    turnEndedAt !== null &&
-    turnEndedAt >= first.queuedAt;
-  const sendingRef = useRef(false);
+    first?.failed === true ||
+    (first !== undefined &&
+      (turnState === 'cancelled' || turnState === 'failed') &&
+      turnEndedAt !== null &&
+      turnEndedAt >= first.queuedAt);
+  return { queue, first, paused, ready: first !== undefined && !busy && !computerBusy && !paused };
+}
 
-  const sendNow = async (message: QueuedMessage): Promise<void> => {
-    if (sendingRef.current) return;
-    sendingRef.current = true;
-    dequeue(conversationId, message.id);
+function useSendQueued(conversationId: string): (message: QueuedMessage) => Promise<void> {
+  const api = useApi();
+  return async (message) => {
+    if (sendingQueues.has(conversationId)) return;
+    sendingQueues.add(conversationId);
+    const ui = useUi.getState();
+    ui.dequeue(conversationId, message.id);
     try {
       await api.invoke('conversations.send', { conversationId, text: message.text });
     } catch (error) {
-      toastError(asUserError(error), 'A queued message was not sent');
+      ui.requeueFailed(conversationId, message);
+      ui.toastError(asUserError(error), 'A queued message was not sent');
     } finally {
-      sendingRef.current = false;
+      sendingQueues.delete(conversationId);
     }
   };
+}
 
+/**
+ * Sends queued messages as turns end, for every conversation, whether or not it is on screen
+ * (the person may be in Settings, or have moved on to other conversations).
+ */
+export function QueueSenders() {
+  const ids = useUi((s) =>
+    Object.keys(s.queues)
+      .filter((id) => (s.queues[id]?.length ?? 0) > 0)
+      .join(','),
+  );
+  if (!ids) return null;
+  return ids.split(',').map((id) => <QueueSender key={id} conversationId={id} />);
+}
+
+function QueueSender({ conversationId }: { conversationId: string }) {
+  const { first, ready } = useQueue(conversationId);
+  const sendQueued = useSendQueued(conversationId);
   useEffect(() => {
-    if (!first || busy || computerBusy || paused) return;
-    void sendNow(first);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sendNow reads current values.
-  }, [first, busy, computerBusy, paused]);
+    if (ready && first) void sendQueued(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sendQueued reads current values.
+  }, [first, ready]);
+  return null;
+}
+
+/** Messages waiting to be sent, above the box. Sent one at a time as turns end. */
+function Queue({ conversationId }: { conversationId: string }) {
+  const { queue, first, paused } = useQueue(conversationId);
+  const dequeue = useUi((s) => s.dequeue);
+  const sendQueued = useSendQueued(conversationId);
 
   if (!queue || queue.length === 0) return null;
   return (
@@ -444,9 +476,11 @@ function Queue({ conversationId, botId }: { conversationId: string; botId: strin
           className="anim-slide-up flex items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface/60 py-1 pr-1 pl-3 text-sm"
         >
           <Clock3 size={13} className="shrink-0 text-fg-3" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-fg-2">{message.text}</span>
+          <span className="min-w-0 flex-1 truncate text-fg-2" title={message.text}>
+            {message.text}
+          </span>
           {paused && message === first ? (
-            <Button size="xs" variant="ghost" onClick={() => void sendNow(message)}>
+            <Button size="xs" variant="ghost" onClick={() => void sendQueued(message)}>
               Send now
             </Button>
           ) : (
