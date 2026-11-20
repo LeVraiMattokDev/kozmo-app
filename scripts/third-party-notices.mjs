@@ -31,6 +31,13 @@ const allowed = new Set([
 ]);
 
 /**
+ * Licences that also ask for the source of the package's own files to stay available (they do
+ * not extend to the rest of the app). Accepted for packages bundled unmodified: their notice
+ * says so and gives where the source is.
+ */
+const allowedUnmodified = new Set(['MPL-2.0']);
+
+/**
  * Code that the bundler writes into the output without it appearing as a module: Tailwind's
  * base styles and utilities, Vite's preload helper and Rolldown's runtime helpers.
  */
@@ -91,7 +98,16 @@ for (const dir of packageDirs) {
     problems.push(`${id} declares no licence.`);
     continue;
   }
-  if (!isAllowed(license)) {
+  let source = null;
+  if (allowedUnmodified.has(license)) {
+    const repository =
+      typeof manifest.repository === 'string' ? manifest.repository : manifest.repository?.url;
+    source = (repository ?? manifest.homepage ?? '').replace(/^git\+/, '').replace(/\.git$/, '');
+    if (!source) {
+      problems.push(`${id} is licensed ${license} and names no place to get its source.`);
+      continue;
+    }
+  } else if (!isAllowed(license)) {
     problems.push(`${id} is licensed ${license}, which is not on the allow-list.`);
     continue;
   }
@@ -110,7 +126,7 @@ for (const dir of packageDirs) {
     );
     continue;
   }
-  entries.push({ id, name: manifest.name, license, texts });
+  entries.push({ id, name: manifest.name, license, texts, source });
 }
 
 if (problems.length > 0) {
@@ -137,6 +153,12 @@ const parts = [
 ];
 for (const entry of entries) {
   parts.push(rule, `${entry.id}`, `Licence: ${entry.license}`, rule, '');
+  if (entry.source)
+    parts.push(
+      `Kozmo includes this package unmodified. Its source code is available at ${entry.source}`,
+      `(version ${entry.id.slice(entry.id.lastIndexOf('@') + 1)}).`,
+      '',
+    );
   for (const text of entry.texts) parts.push(text.trim().replace(/\r\n/g, '\n'), '');
 }
 mkdirSync(path.dirname(output), { recursive: true });
