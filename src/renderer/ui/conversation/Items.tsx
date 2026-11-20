@@ -17,6 +17,7 @@ import {
   type NoticeItem,
   type PlanItem,
 } from '../../../shared/model';
+import { cleanLabel } from '../../lib/ansi';
 import { asUserError, errorAction, errorTitle } from '../../lib/errors';
 import { cx, formatTime } from '../../lib/format';
 import { isEditable } from '../../lib/shortcuts';
@@ -269,7 +270,7 @@ function Approval({ item }: { item: ApprovalRequestItem }) {
         )}
         <span className="min-w-0 truncate">
           {item.state === 'cancelled' ? 'Question withdrawn' : (chosen?.label ?? 'Answered')}
-          <span className="text-fg-3"> · {item.title}</span>
+          <span className="text-fg-3"> · {cleanLabel(item.title)}</span>
         </span>
       </div>
     );
@@ -306,7 +307,7 @@ function Approval({ item }: { item: ApprovalRequestItem }) {
           </div>
           <div className="mt-1.5 flex items-center gap-2 rounded-md bg-code px-2.5 py-1.5 font-mono text-xs text-fg">
             <Icon size={13} className="shrink-0 text-fg-3" aria-hidden />
-            <span className="selectable min-w-0 break-all">{item.title}</span>
+            <span className="selectable min-w-0 break-all">{cleanLabel(item.title)}</span>
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { CircleAlert, Radio } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import type { Item, ToolKind } from '../../../shared/model';
+import { cleanLabel } from '../../lib/ansi';
 import { cx, formatRelative } from '../../lib/format';
 import { useKozmo, type KozmoState } from '../../store/store';
 import { useActions } from '../actions';
@@ -159,7 +160,12 @@ const FeedRow = memo(function FeedRow({
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm text-fg">{item.title}</span>
+            <span
+              className="min-w-0 flex-1 truncate text-sm text-fg"
+              title={cleanLabel(item.title)}
+            >
+              {cleanLabel(item.title)}
+            </span>
             {item.status === 'running' ? (
               <Spinner size={12} className="text-accent-text" />
             ) : item.status === 'failed' ? (
@@ -167,7 +173,9 @@ const FeedRow = memo(function FeedRow({
             ) : null}
           </span>
           {target && target !== item.title ? (
-            <span className="truncate font-mono text-2xs text-fg-2">{target}</span>
+            <span className="truncate font-mono text-2xs text-fg-2" title={cleanLabel(target)}>
+              {cleanLabel(target)}
+            </span>
           ) : null}
           <span className="truncate text-2xs text-fg-3">
             {formatRelative(item.createdAt, now)} · {conversationTitle}

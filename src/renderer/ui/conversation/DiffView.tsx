@@ -1,6 +1,7 @@
 import { FilePlus2, FileText } from 'lucide-react';
 import { Fragment } from 'react';
 import type { Diff } from '../../../shared/model';
+import { cleanLabel } from '../../lib/ansi';
 import { useDiff } from '../../lib/highlight/client';
 import { languageForPath } from '../../lib/highlight/protocol';
 import { cx } from '../../lib/format';
@@ -19,8 +20,11 @@ export function DiffView({ diff }: { diff: Diff }) {
         ) : (
           <FileText size={13} className="shrink-0 text-fg-3" aria-hidden />
         )}
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2" title={diff.path}>
-          {diff.path}
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2"
+          title={cleanLabel(diff.path)}
+        >
+          {cleanLabel(diff.path)}
         </span>
         {isNew ? <Pill tone="success">New file</Pill> : null}
         {result ? <DiffStat added={result.added} removed={result.removed} /> : null}

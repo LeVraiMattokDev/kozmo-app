@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import type { ToolCallItem, ToolKind } from '../../../shared/model';
-import { stripAnsi } from '../../lib/ansi';
+import { cleanLabel, stripAnsi } from '../../lib/ansi';
 import { cx, plural } from '../../lib/format';
 import { useKozmo } from '../../store/store';
 import { Spinner } from '../primitives/Button';
@@ -87,7 +87,7 @@ export const ToolGroup = memo(function ToolGroup({
     for (let i = itemIds.length - 1; i >= 0; i--) {
       const item = items[itemIds[i] ?? ''];
       if (item?.type === 'tool-call' && (item.status === 'running' || item.status === 'pending'))
-        return item.title;
+        return cleanLabel(item.title);
     }
     return null;
   });
@@ -172,6 +172,7 @@ export const ToolRow = memo(function ToolRow({
   const [open, setOpen] = useState(false);
   if (item?.type !== 'tool-call') return null;
   const Icon = toolIcons[item.kind];
+  const title = cleanLabel(item.title);
   const hasDetails =
     item.input !== null ||
     item.output !== null ||
@@ -213,9 +214,9 @@ export const ToolRow = memo(function ToolRow({
             'min-w-0 flex-1 truncate',
             item.status === 'running' || item.status === 'pending' ? 'text-fg' : '',
           )}
-          title={item.title}
+          title={title}
         >
-          {item.title || 'Tool'}
+          {title || 'Tool'}
         </span>
         {stat ? <DiffStat added={stat.added} removed={stat.removed} /> : null}
         <span className="sr-only">{statusLabel}</span>
