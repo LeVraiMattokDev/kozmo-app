@@ -84,15 +84,20 @@ export default function TerminalTab({
         cols: Math.max(10, term.cols),
         rows: Math.max(2, term.rows),
       });
+      // Closed while it opened (another bot was picked): nobody will use this session.
+      if (termRef.current !== term) {
+        api.invoke('terminals.close', { terminalId: opened.id }).catch(() => undefined);
+        return;
+      }
       sessionRef.current = opened;
       setSession(opened);
       setExit('none');
       term.options.convertEol = !opened.tty;
       if (active) term.focus();
     } catch (e) {
-      setError(asUserError(e));
+      if (termRef.current === term) setError(asUserError(e));
     } finally {
-      setStarting(false);
+      if (termRef.current === term) setStarting(false);
     }
   }, [api, computerId, active]);
 
