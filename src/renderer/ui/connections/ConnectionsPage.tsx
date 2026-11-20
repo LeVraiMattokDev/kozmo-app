@@ -36,8 +36,8 @@ export default function ConnectionsPage() {
         <div className="mx-auto flex max-w-[760px] flex-col gap-6 px-6 pt-6 pb-12">
           <p className="max-w-[560px] text-sm text-fg-2">
             Your bots think with the AI subscriptions and accounts you already have. Connect each
-            once; every bot that uses it gets access. Kozmo keeps sign-ins in your system keychain
-            and never sees your conversations with the provider.
+            once; every bot that uses it gets access. Keys and tokens you paste stay in your system
+            keychain, and your bots talk to the provider directly, never through Kozmo.
           </p>
           {providers.length === 0 ? (
             <EmptyState icon={<Plug size={22} aria-hidden />} title="No agents in this build" />
