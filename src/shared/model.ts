@@ -54,10 +54,57 @@ export const FileNameSchema = z
 // Bots
 // ---------------------------------------------------------------------------------------------
 
-export const avatarBodies = ['round', 'square', 'tall', 'wide', 'blob'] as const;
-export const avatarFaces = ['smile', 'focus', 'calm', 'curious', 'sleepy', 'cheeky'] as const;
-export const avatarPalettes = ['ember', 'ocean', 'moss', 'iris', 'sun', 'slate', 'rose'] as const;
-export const avatarAccessories = ['none', 'glasses', 'headset', 'cap', 'antenna', 'bow'] as const;
+/**
+ * A bot's avatar is Kozmo's comet, re-drawn from parts: a body, a face cut out of it, a colour
+ * and an accessory. Values are only ever added to these lists, so stored avatars stay valid.
+ */
+export const avatarBodies = ['round', 'wide', 'blob', 'square', 'tall', 'ghost', 'mini'] as const;
+export const avatarFaces = [
+  'smile',
+  'happy',
+  'curious',
+  'look',
+  'cheeky',
+  'calm',
+  'sleepy',
+  'focus',
+  'grumpy',
+  'wow',
+  'stars',
+  'hearts',
+  'shades',
+  'dizzy',
+] as const;
+export const avatarPalettes = [
+  'ruby',
+  'ember',
+  'sun',
+  'lime',
+  'moss',
+  'mint',
+  'ocean',
+  'cobalt',
+  'iris',
+  'grape',
+  'rose',
+  'slate',
+] as const;
+export const avatarAccessories = [
+  'none',
+  'glasses',
+  'monocle',
+  'mustache',
+  'headset',
+  'antenna',
+  'cap',
+  'tophat',
+  'crown',
+  'halo',
+  'horns',
+  'sprout',
+  'flower',
+  'bow',
+] as const;
 
 export const AvatarSchema = z.object({
   body: z.enum(avatarBodies),

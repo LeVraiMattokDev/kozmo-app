@@ -37,13 +37,18 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* Bot palette (avatar fills; tuned to read on both themes) */
+  --pal-ruby: #e5484d;
   --pal-ember: #f2793a;
-  --pal-ocean: #2b9fe0;
-  --pal-moss: #3fb36a;
-  --pal-iris: #8f6bff;
   --pal-sun: #eeb027;
-  --pal-slate: #8492ab;
+  --pal-lime: #93c83a;
+  --pal-moss: #3fb36a;
+  --pal-mint: #25bfa4;
+  --pal-ocean: #2b9fe0;
+  --pal-cobalt: #4a6cf7;
+  --pal-iris: #8f6bff;
+  --pal-grape: #b25ad9;
   --pal-rose: #ec5b8d;
+  --pal-slate: #8492ab;
 
   /* Light theme */
   --bg: #fbfbfc;
@@ -588,10 +593,80 @@
   animation: kz-avatar-blink 5.2s var(--ease) infinite;
   animation-delay: var(--blink-delay, 0s);
 }
+/* The eyes follow the pointer on the creator's stage (set as --look-x / --look-y). */
+.kz-avatar-look {
+  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
+  transition: transform 140ms var(--ease);
+}
 .kz-avatar[data-live='true'][data-mood='working'] {
   transform-origin: 60% 60%;
   animation: kz-avatar-bob 1.1s ease-in-out infinite;
 }
+/* The bot creator's stage: lit in the bot's colour, where the bot floats over its shadow. The
+   float is the one ambient loop in the app; like every animation it stops under reduced motion. */
+.kz-stage {
+  background:
+    radial-gradient(
+      90% 78% at 50% 0%,
+      color-mix(in oklab, var(--bot, var(--accent)) 26%, transparent),
+      transparent 72%
+    ),
+    var(--surface);
+}
+@keyframes kz-stage-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+@keyframes kz-stage-shadow {
+  0%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0.26;
+  }
+  50% {
+    transform: scaleX(0.84);
+    opacity: 0.15;
+  }
+}
+@keyframes kz-stage-pop {
+  0% {
+    transform: scale(0.9) rotate(-5deg);
+  }
+  60% {
+    transform: scale(1.05) rotate(1deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+.kz-stage-float {
+  animation: kz-stage-float 4.2s ease-in-out infinite;
+}
+.kz-stage-pop {
+  animation: kz-stage-pop 200ms var(--ease) both;
+}
+.kz-stage-shadow {
+  width: 84px;
+  height: 9px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--bot, var(--accent)) 50%, black);
+  filter: blur(5px);
+  animation: kz-stage-shadow 4.2s ease-in-out infinite;
+}
+.kz-look-option .kz-avatar {
+  transition: transform var(--dur) var(--ease);
+}
+.kz-look-option:hover .kz-avatar,
+.kz-look-option:focus-visible .kz-avatar {
+  transform: scale(1.1) rotate(-4deg);
+}
+
 .kz-ring {
   position: absolute;
   inset: 0;

@@ -33,6 +33,7 @@ export const Avatar = memo(function Avatar({
   title,
   className,
   animated = true,
+  look,
 }: {
   avatar: AvatarLook;
   size?: number;
@@ -41,6 +42,8 @@ export const Avatar = memo(function Avatar({
   title?: string;
   className?: string;
   animated?: boolean;
+  /** Where the eyes look, each between -1 and 1 (the creator's stage follows the pointer). */
+  look?: { x: number; y: number } | undefined;
 }) {
   const rawId = useId();
   const id = `av${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -74,14 +77,24 @@ export const Avatar = memo(function Avatar({
       width={size}
       height={size}
       viewBox="0 0 256 256"
+      // Tall bodies carry their accessories a little above the box.
+      overflow="visible"
       role={title ? 'img' : undefined}
       aria-label={title}
       aria-hidden={title ? undefined : true}
       focusable="false"
-      style={{ ['--blink-delay' as string]: delay.current }}
+      style={{
+        ['--blink-delay' as string]: delay.current,
+        ...(look
+          ? {
+              ['--look-x' as string]: `${(look.x * 7).toFixed(2)}px`,
+              ['--look-y' as string]: `${(look.y * 5).toFixed(2)}px`,
+            }
+          : {}),
+      }}
     >
       <defs>
-        <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+        <mask id={id} maskUnits="userSpaceOnUse" x="-16" y="-40" width="288" height="312">
           {body.shapes.map((d) => (
             <path key={d} d={d} fill="white" />
           ))}
@@ -121,24 +134,32 @@ export const Avatar = memo(function Avatar({
             ))}
           </g>
           <g transform={`translate(${body.face.dx} ${body.face.dy})`}>
-            <g className="kz-avatar-eyes">
-              {face.fills.map((d) => (
-                <path key={d} d={d} fill="black" />
-              ))}
-              {face.strokes.map((d) => (
-                <path
-                  key={d}
-                  d={d}
-                  fill="none"
-                  stroke="black"
-                  strokeWidth={9}
-                  strokeLinecap="round"
-                />
-              ))}
+            <g className="kz-avatar-look">
+              <g className="kz-avatar-eyes">
+                {face.fills.map((d) => (
+                  <path key={d} d={d} fill="black" />
+                ))}
+                {face.strokes.map((d) => (
+                  <path
+                    key={d}
+                    d={d}
+                    fill="none"
+                    stroke="black"
+                    strokeWidth={9}
+                    strokeLinecap="round"
+                  />
+                ))}
+                {face.dots.map((d) => (
+                  <path key={d} d={d} fill="white" />
+                ))}
+              </g>
             </g>
           </g>
-          {accessory.cuts.length > 0 ? (
+          {accessory.cuts.length > 0 || accessory.holes.length > 0 ? (
             <g transform={accessoryOffset}>
+              {accessory.holes.map((d) => (
+                <path key={d} d={d} fill="black" />
+              ))}
               {accessory.cuts.map((d) => (
                 <path
                   key={d}
@@ -154,8 +175,10 @@ export const Avatar = memo(function Avatar({
         </mask>
       </defs>
       <rect
-        width="256"
-        height="256"
+        x="-16"
+        y="-40"
+        width="288"
+        height="312"
         fill={paletteInfo[avatar.palette].cssVar}
         mask={`url(#${id})`}
       />

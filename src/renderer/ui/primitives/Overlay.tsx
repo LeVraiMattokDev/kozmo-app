@@ -44,7 +44,7 @@ export function Modal({
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   className?: string;
   hideClose?: boolean;
   onOpenAutoFocus?: (event: Event) => void;
@@ -55,6 +55,7 @@ export function Modal({
     md: 'max-w-[520px]',
     lg: 'max-w-[680px]',
     xl: 'max-w-[860px]',
+    '2xl': 'max-w-[1040px]',
   }[size];
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>

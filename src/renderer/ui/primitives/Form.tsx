@@ -215,19 +215,25 @@ export function Segmented<T extends string>({
   options,
   label,
   size = 'md',
+  fill = false,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: readonly { value: T; label: string; icon?: ReactNode }[];
   label: string;
   size?: 'sm' | 'md';
+  /** Takes the full width, with segments of equal size. */
+  fill?: boolean;
 }) {
   const name = useId();
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex rounded-lg border border-line bg-sunken p-0.5"
+      className={cx(
+        'rounded-lg border border-line bg-sunken p-0.5',
+        fill ? 'flex w-full' : 'inline-flex',
+      )}
     >
       {options.map((option) => {
         const checked = option.value === value;
@@ -237,6 +243,7 @@ export function Segmented<T extends string>({
             className={cx(
               'relative flex items-center gap-1.5 rounded-md font-medium transition-colors duration-(--dur-fast) has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-(--focus)',
               size === 'sm' ? 'h-6 px-2.5 text-xs' : 'h-7 px-3 text-sm',
+              fill && 'flex-1 justify-center',
               checked ? 'bg-surface text-fg shadow-sm' : 'text-fg-2 hover:text-fg',
             )}
           >

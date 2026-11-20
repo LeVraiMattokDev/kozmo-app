@@ -11,7 +11,7 @@ import {
 } from '../../../shared/model';
 import type { UserError } from '../../../shared/errors';
 import { asUserError } from '../../lib/errors';
-import { possessive } from '../../lib/format';
+import { cx, possessive } from '../../lib/format';
 import { useApi, useKozmo, useKozmoStore } from '../../store/store';
 import { useUi, type EditorTab } from '../../store/ui';
 import { useActions } from '../actions';
@@ -34,6 +34,40 @@ function joinCommandLine(command: { command: string; args: string[] } | null): s
   if (!command) return '';
   return [command.command, ...command.args].map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ');
 }
+
+/** Starting points for a bot's job: a role and the brief that goes with it. */
+export const roleTemplates: readonly { role: string; instructions: string }[] = [
+  {
+    role: 'Researcher',
+    instructions:
+      'Find reliable sources, compare them, and report what matters in plain words. Give the links you used and say what you could not verify.',
+  },
+  {
+    role: 'Developer',
+    instructions:
+      'Make small, careful changes. Read the code around what you touch, run the tests before you call something done, and explain what you changed and why.',
+  },
+  {
+    role: 'Writer',
+    instructions:
+      'Write in a clear, warm voice. Keep sentences short, prefer examples to adjectives, and ask who the reader is when that is not clear.',
+  },
+  {
+    role: 'Analyst',
+    instructions:
+      'Work from the data. Show the numbers behind every claim, state your assumptions, and point out anything that looks wrong.',
+  },
+  {
+    role: 'Designer',
+    instructions:
+      'Turn rough ideas into clean, usable layouts. Explain the choices you make and offer one alternative.',
+  },
+  {
+    role: 'Operator',
+    instructions:
+      'Keep things running. Look before you change anything, prefer steps that can be undone, and report exactly what you did.',
+  },
+];
 
 export const autonomyChoices = [
   {
@@ -230,7 +264,7 @@ function CreateBot({ onClose }: { onClose: () => void }) {
       }}
       title="New bot"
       description="A bot has a face, a job, an agent to think with and a computer to work on."
-      size="xl"
+      size="2xl"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -248,13 +282,15 @@ function CreateBot({ onClose }: { onClose: () => void }) {
       }
     >
       <form
-        className="grid gap-x-8 gap-y-6 md:grid-cols-[288px_1fr]"
+        className="grid gap-x-8 gap-y-6 md:grid-cols-[minmax(0,420px)_minmax(0,1fr)]"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <AvatarBuilder value={avatar} onChange={setAvatar} name={name} />
+        <div className="md:sticky md:top-0 md:self-start">
+          <AvatarBuilder value={avatar} onChange={setAvatar} name={name} role={role} />
+        </div>
         <div className="flex min-w-0 flex-col gap-5">
           {failure ? (
             <Callout tone="danger" title="The bot was not created">
@@ -410,8 +446,38 @@ function ProfileFields({
   onInstructions: (value: string) => void;
   autoFocus?: boolean;
 }) {
+  // A template fills the brief only while the person has not written one of their own.
+  const untouched =
+    instructions.trim() === '' || roleTemplates.some((t) => t.instructions === instructions);
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-fg-2">Start from a job</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Start from a job">
+          {roleTemplates.map((template) => {
+            const active = role === template.role;
+            return (
+              <button
+                key={template.role}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  onRole(template.role);
+                  if (untouched) onInstructions(template.instructions);
+                }}
+                className={cx(
+                  'h-ctl-sm rounded-full border px-3 text-sm transition-colors duration-(--dur-fast)',
+                  active
+                    ? 'border-accent bg-accent-soft font-medium text-fg'
+                    : 'border-line bg-surface text-fg-2 hover:border-line-strong hover:text-fg',
+                )}
+              >
+                {template.role}
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name" error={nameError}>
           {(props) => (
@@ -663,7 +729,7 @@ function EditBot({ botId, tab, onClose }: { botId: string; tab: EditorTab; onClo
         if (!open) onClose();
       }}
       title={`Edit ${bot.name}`}
-      size="lg"
+      size="2xl"
       className="h-[min(720px,calc(100vh-48px))]"
     >
       <Tabs.Root
@@ -761,8 +827,8 @@ function ProfileTab({ bot }: { bot: Bot }) {
         submit();
       }}
     >
-      <div className="grid gap-x-8 gap-y-6 md:grid-cols-[288px_1fr]">
-        <AvatarBuilder value={avatar} onChange={setAvatar} name={name} />
+      <div className="grid gap-x-8 gap-y-6 md:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+        <AvatarBuilder value={avatar} onChange={setAvatar} name={name} role={role} />
         <ProfileFields
           name={name}
           role={role}
