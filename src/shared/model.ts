@@ -660,9 +660,21 @@ export type SignInSession = z.infer<typeof SignInSessionSchema>;
 
 export const ConversationTitleSchema = z.string().trim().min(1).max(200);
 
+/**
+ * Who a conversation is with, when it is not the person: another bot that writes to this one
+ * (one conversation per pair), or a routine that runs in it.
+ */
+export const ConversationOriginSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('bot'), botId: IdSchema }),
+  z.object({ kind: z.literal('routine'), routineId: IdSchema }),
+]);
+export type ConversationOrigin = z.infer<typeof ConversationOriginSchema>;
+
 export const ConversationSchema = z.object({
   id: IdSchema,
   botId: IdSchema,
+  /** `null` for a conversation with the person. */
+  origin: ConversationOriginSchema.nullable(),
   title: ConversationTitleSchema,
   /** True once the person or the agent named it; until then Kozmo may rename it. */
   titleIsCustom: z.boolean(),
@@ -841,10 +853,21 @@ const itemBase = {
   createdAt: TimestampSchema,
 };
 
+/** Who wrote a message to a bot, when it was not the person. */
+export const MessageAuthorSchema = z.discriminatedUnion('kind', [
+  /** Another bot; `name` is its name when it wrote. */
+  z.object({ kind: z.literal('bot'), botId: IdSchema, name: z.string().max(40) }),
+  /** A routine of this bot, started by the clock or by "Run now". */
+  z.object({ kind: z.literal('routine'), routineId: IdSchema, name: z.string().max(80) }),
+]);
+export type MessageAuthor = z.infer<typeof MessageAuthorSchema>;
+
 export const UserMessageItemSchema = z.object({
   ...itemBase,
   type: z.literal('user-message'),
   text: z.string(),
+  /** `null`: the person wrote it. */
+  author: MessageAuthorSchema.nullable().default(null),
 });
 
 export const BotMessageItemSchema = z.object({
@@ -978,6 +1001,11 @@ export const SettingsSchema = z.object({
   keepComputersRunningOnQuit: z.boolean(),
   /** Explicit container engine endpoint; `null` lets Kozmo find one. */
   engineEndpoint: z.string().max(1000).nullable(),
+  /**
+   * The bot in charge of the team, if the person named one: it may create bots and manage
+   * every bot's routines. Every bot can write to the others either way.
+   */
+  chiefBotId: IdSchema.nullable(),
   /** API prices the person set, by model id; they win over the built-in ones. */
   prices: z.record(z.string().min(1).max(200), PriceSchema),
 });
@@ -988,8 +1016,54 @@ export const defaultSettings: Settings = {
   computerIdleStopMinutes: 30,
   keepComputersRunningOnQuit: false,
   engineEndpoint: null,
+  chiefBotId: null,
   prices: {},
 };
+
+// ---------------------------------------------------------------------------------------------
+// Routines
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * When a routine runs:
+ * - `interval`: every so many minutes, counted from its last run;
+ * - `daily`: at a time of day (local time, `HH:MM`), on the given week days (0 is Sunday; an
+ *   empty list means every day).
+ */
+export const RoutineScheduleSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('interval'), minutes: z.number().int().min(5).max(10_080) }),
+  z.object({
+    kind: z.literal('daily'),
+    time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+    days: z.array(z.number().int().min(0).max(6)).max(7),
+  }),
+]);
+export type RoutineSchedule = z.infer<typeof RoutineScheduleSchema>;
+
+export const RoutineNameSchema = z.string().trim().min(1).max(80);
+export const RoutinePromptSchema = z.string().trim().min(1).max(20_000);
+
+/** Work a bot does by itself on a schedule, while Kozmo is open. */
+export const RoutineSchema = z.object({
+  id: IdSchema,
+  botId: IdSchema,
+  name: RoutineNameSchema,
+  /** What the bot is asked each time. */
+  prompt: RoutinePromptSchema,
+  schedule: RoutineScheduleSchema,
+  enabled: z.boolean(),
+  /** The conversation its runs happen in, once it has run. */
+  conversationId: IdSchema.nullable(),
+  /** `null`: the person made it; otherwise the bot that did (itself, or the chief). */
+  createdByBotId: IdSchema.nullable(),
+  createdAt: TimestampSchema,
+  lastRunAt: TimestampSchema.nullable(),
+  /** How the last run ended; `running` while it is under way. */
+  lastStatus: z.enum(['running', 'completed', 'failed', 'cancelled', 'skipped']).nullable(),
+  /** When it runs next; `null` while it is paused. */
+  nextRunAt: TimestampSchema.nullable(),
+});
+export type Routine = z.infer<typeof RoutineSchema>;
 
 export const FirstRunStepStateSchema = z.enum(['pending', 'done', 'skipped']);
 export type FirstRunStepState = z.infer<typeof FirstRunStepStateSchema>;

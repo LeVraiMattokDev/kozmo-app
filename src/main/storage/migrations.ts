@@ -132,4 +132,30 @@ export const migrations: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'routines and conversations between bots',
+    up(db) {
+      db.exec(`
+        -- Who a conversation is with when it is not the person: {"kind":"bot"|"routine",...}.
+        ALTER TABLE conversations ADD COLUMN origin TEXT;
+
+        CREATE TABLE routines (
+          id TEXT PRIMARY KEY,
+          bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          prompt TEXT NOT NULL,
+          schedule TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          conversation_id TEXT,
+          created_by_bot_id TEXT,
+          created_at INTEGER NOT NULL,
+          last_run_at INTEGER,
+          last_status TEXT,
+          next_run_at INTEGER
+        ) STRICT;
+        CREATE INDEX routines_by_bot ON routines (bot_id, created_at);
+      `);
+    },
+  },
 ];

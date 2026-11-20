@@ -47,6 +47,10 @@ import {
   ModelPriceSchema,
   PriceSchema,
   ProviderInfoSchema,
+  RoutineNameSchema,
+  RoutinePromptSchema,
+  RoutineScheduleSchema,
+  RoutineSchema,
   SettingsSchema,
   SharedFolderNameSchema,
   SignInMethodSchema,
@@ -335,6 +339,55 @@ export const apiCalls = {
     Void,
   ),
 
+  /**
+   * Names the chief of the team (`null`: nobody). The chief may create bots and give routines
+   * to any bot. Emits `settings.changed`.
+   */
+  'bots.setChief': call(z.object({ botId: IdSchema.nullable() }).strict(), SettingsSchema),
+
+  // --- Routines --------------------------------------------------------------------------------
+
+  /** Routines of one bot (`null`: of every bot), oldest first. */
+  'routines.list': call(z.object({ botId: IdSchema.nullable() }).strict(), z.array(RoutineSchema)),
+  /** Emits `routine.changed`. */
+  'routines.create': call(
+    z
+      .object({
+        botId: IdSchema,
+        name: RoutineNameSchema,
+        prompt: RoutinePromptSchema,
+        schedule: RoutineScheduleSchema,
+        enabled: z.boolean(),
+      })
+      .strict(),
+    RoutineSchema,
+  ),
+  /** Emits `routine.changed`. A new schedule, or switching it on again, counts from now. */
+  'routines.update': call(
+    z
+      .object({
+        routineId: IdSchema,
+        patch: z
+          .object({
+            name: RoutineNameSchema,
+            prompt: RoutinePromptSchema,
+            schedule: RoutineScheduleSchema,
+            enabled: z.boolean(),
+          })
+          .partial()
+          .strict(),
+      })
+      .strict(),
+    RoutineSchema,
+  ),
+  /** Emits `routine.removed`. Its conversation is kept. */
+  'routines.delete': call(z.object({ routineId: IdSchema }).strict(), Void),
+  /**
+   * Runs the routine now, in its conversation. Rejects with `TURN_IN_PROGRESS` while a run is
+   * under way. Emits `routine.changed`.
+   */
+  'routines.run': call(z.object({ routineId: IdSchema }).strict(), RoutineSchema),
+
   // --- Conversations ---------------------------------------------------------------------------
 
   /** A bot's conversations, most recently updated first. */
@@ -553,6 +606,8 @@ export const apiEvents = {
   /** A bot was created or changed. */
   'bot.changed': z.object({ bot: BotSchema }),
   'bot.removed': z.object({ botId: IdSchema }),
+  'routine.changed': z.object({ routine: RoutineSchema }),
+  'routine.removed': z.object({ routineId: IdSchema }),
   /** A bot started working, started waiting for the person, or became idle. */
   'bot.activity': z.object({ activity: BotActivitySchema }),
   /** A computer was created or changed state, shared folders or error. */

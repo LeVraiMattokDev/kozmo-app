@@ -45,6 +45,7 @@ import { execHost } from './computers/process';
 import { ComputerRegistry, toPublicComputer } from './computers/registry';
 import { ProviderRegistry, autonomySetup, defaultAutonomy, signInSpec } from './providers';
 import { isSafeExternalUrl } from './security';
+import { TeamService } from './team/service';
 import { listPrices, modelOf, normaliseModel, summarise } from './usage';
 import { Database } from './storage/database';
 import { Store } from './storage/store';
@@ -133,6 +134,7 @@ interface Services {
   connections: ConnectionService;
   names: EngineNames;
   tools: ToolsVolume;
+  team: TeamService;
 }
 
 /** Finds an executable on this machine's PATH, the way a shell would. */
@@ -308,7 +310,14 @@ export class Core {
       providers: this.#providers,
       batcher,
       timeouts: { ...defaultTimeouts, ...this.#options.timeouts },
-      prepareAgent: (bot, computer) => connections.prepareAgent(bot, computer),
+      prepareAgent: async (bot, computer) => {
+        const preparation = await connections.prepareAgent(bot, computer);
+        // The `kozmo` command and its bridge, for reaching the team from the computer.
+        const teamEnv = await team.prepare(bot, computer);
+        return { ...preparation, env: { ...teamEnv, ...preparation.env } };
+      },
+      teamBrief: (bot) => team.brief(bot),
+      onTurnFinished: (turn) => team.turnFinished(turn),
       onTurnSucceeded: (bot, computer) => {
         connections.markVerified(bot.providerId);
         void connections
@@ -324,7 +333,33 @@ export class Core {
       log,
     });
     agentsRef = agents;
+    const team: TeamService = new TeamService({
+      store,
+      events,
+      agents,
+      computer: (computerId) => registry.get(computerId),
+      computerKind: (computerId) => registry.record(computerId).kind,
+      createBot: (input) => this.handlers['bots.create'](input, undefined) as Bot,
+      findProvider: (nameOrId) => {
+        const wanted = nameOrId.trim().toLowerCase();
+        const found = this.#providers
+          .list()
+          .find(
+            (m) =>
+              m.id === wanted ||
+              m.name.toLowerCase() === wanted ||
+              m.name.toLowerCase().replace(/\s+/g, '') === wanted.replace(/[\s-]+/g, ''),
+          );
+        return found ? { id: found.id, name: found.name } : null;
+      },
+      containerNode: '/opt/kozmo/bin/node',
+      hostNode: this.#options.nodeExecutable,
+      newId: randomUUID,
+      now: Date.now,
+      log,
+    });
     agents.recoverInterruptedTurns();
+    team.start();
     if (registry.hasContainerComputers()) {
       engine.watch(true);
       void engine.check();
@@ -334,7 +369,7 @@ export class Core {
       this.#options.idleSweepMs ?? 60_000,
     );
     this.#idleTimer.unref();
-    return { store, computers: registry, agents, batcher, engine, connections, names, tools };
+    return { store, computers: registry, agents, batcher, engine, connections, names, tools, team };
   }
 
   /**
@@ -410,6 +445,7 @@ export class Core {
     this.#idleTimer = null;
     for (const { terminal } of this.#terminals.values()) terminal.close();
     this.#terminals.clear();
+    services.team.stop();
     await services.connections.shutdown();
     await services.agents.shutdown();
     // A preparation in progress ends now rather than holding the quit (and running on after it).
@@ -420,6 +456,11 @@ export class Core {
     services.engine.close();
     services.batcher.flushAll();
     services.store.db.close();
+  }
+
+  /** The team service (tests drive a bot's `kozmo` command through it). */
+  team(): TeamService {
+    return this.#s.team;
   }
 
   /** The live computer behind a computer id (integration tests and diagnostics). */
@@ -814,8 +855,40 @@ export class Core {
         });
         events.emit('bot.removed', { botId });
         events.emit('computer.removed', { computerId: bot.computerId });
+        // A team without its chief has none until the person names another.
+        const settings = store.getSettings();
+        if (settings.chiefBotId === botId) {
+          const next = { ...settings, chiefBotId: null };
+          store.saveSettings(next);
+          events.emit('settings.changed', { settings: next });
+        }
         return null;
       },
+      'bots.setChief': ({ botId }) => {
+        if (botId !== null && this.#bot(botId).archivedAt !== null)
+          throw new KozmoError('BOT_ARCHIVED');
+        const next = { ...this.#s.store.getSettings(), chiefBotId: botId };
+        this.#s.store.saveSettings(next);
+        events.emit('settings.changed', { settings: next });
+        return next;
+      },
+
+      // Routines
+      'routines.list': ({ botId }) => this.#s.team.listRoutines(botId),
+      'routines.create': (input) => this.#s.team.createRoutine({ ...input, createdByBotId: null }),
+      'routines.update': ({ routineId, patch }) => {
+        const clean: Parameters<TeamService['updateRoutine']>[1] = {};
+        if (patch.name !== undefined) clean.name = patch.name;
+        if (patch.prompt !== undefined) clean.prompt = patch.prompt;
+        if (patch.schedule !== undefined) clean.schedule = patch.schedule;
+        if (patch.enabled !== undefined) clean.enabled = patch.enabled;
+        return this.#s.team.updateRoutine(routineId, clean);
+      },
+      'routines.delete': ({ routineId }) => {
+        this.#s.team.deleteRoutine(routineId);
+        return null;
+      },
+      'routines.run': ({ routineId }) => this.#s.team.runRoutine(routineId, 'person'),
       'bots.activity': () => this.#s.agents.activities(this.#s.store.listBots(true)),
       'bots.memory.read': async ({ botId }) => {
         const bot = this.#bot(botId);
@@ -850,6 +923,7 @@ export class Core {
         const conversation: Conversation = {
           id: randomUUID(),
           botId,
+          origin: null,
           title: title ?? 'New conversation',
           titleIsCustom: title !== null,
           agentSessionId: null,

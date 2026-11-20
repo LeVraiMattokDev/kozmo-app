@@ -322,7 +322,8 @@ async function runPrompt(session, prompt) {
     .map((block) => block.text)
     .join('\n')
     .trim();
-  const words = text.split(/\s+/);
+  // Kozmo says who is writing in a first bracketed line; the scenario is what follows.
+  const words = text.replace(/^\[[^\]]*\]\s*/, '').split(/\s+/);
   const scenario = (words[0] ?? '').toLowerCase();
   const opts = options(words.slice(1));
   const earlierPrompts = session.history.filter((h) => h.role === 'user').length;

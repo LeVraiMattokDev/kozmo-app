@@ -8,6 +8,10 @@ import {
   FirstRunStateSchema,
   SettingsSchema,
   SharedFolderSchema,
+  ConversationOriginSchema,
+  RoutineScheduleSchema,
+  RoutineSchema,
+  type Routine,
   UsageSchema,
   type Usage,
   defaultSettings,
@@ -303,6 +307,7 @@ export class Store {
     return {
       id: text(row, 'id'),
       botId: text(row, 'bot_id'),
+      origin: jsonOrNull(row, 'origin', ConversationOriginSchema),
       title: text(row, 'title'),
       titleIsCustom: int(row, 'title_is_custom') === 1,
       agentSessionId: textOrNull(row, 'agent_session_id'),
@@ -314,10 +319,11 @@ export class Store {
 
   insertConversation(c: Conversation): void {
     this.db.run(
-      `INSERT INTO conversations (id, bot_id, title, title_is_custom, agent_session_id, created_at,
-        updated_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO conversations (id, bot_id, origin, title, title_is_custom, agent_session_id,
+        created_at, updated_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       c.id,
       c.botId,
+      nullableJson(c.origin),
       c.title,
       c.titleIsCustom ? 1 : 0,
       c.agentSessionId,
@@ -354,6 +360,76 @@ export class Store {
 
   deleteConversation(id: string): void {
     this.db.run('DELETE FROM conversations WHERE id = ?', id);
+  }
+
+  /** The conversation in which `fromBotId` writes to `botId`, if they already have one. */
+  findPeerConversation(botId: string, fromBotId: string): Conversation | null {
+    const row = this.db
+      .all('SELECT * FROM conversations WHERE bot_id = ? AND origin IS NOT NULL', botId)
+      .map((r) => this.#conversation(r))
+      .find((c) => c.origin?.kind === 'bot' && c.origin.botId === fromBotId && !c.archivedAt);
+    return row ?? null;
+  }
+
+  // --- Routines --------------------------------------------------------------------------------
+
+  #routine(row: Row): Routine {
+    return RoutineSchema.parse({
+      id: text(row, 'id'),
+      botId: text(row, 'bot_id'),
+      name: text(row, 'name'),
+      prompt: text(row, 'prompt'),
+      schedule: json(row, 'schedule', RoutineScheduleSchema),
+      enabled: int(row, 'enabled') === 1,
+      conversationId: textOrNull(row, 'conversation_id'),
+      createdByBotId: textOrNull(row, 'created_by_bot_id'),
+      createdAt: int(row, 'created_at'),
+      lastRunAt: intOrNull(row, 'last_run_at'),
+      lastStatus: textOrNull(row, 'last_status'),
+      nextRunAt: intOrNull(row, 'next_run_at'),
+    });
+  }
+
+  saveRoutine(r: Routine): void {
+    this.db.run(
+      `INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, conversation_id,
+        created_by_bot_id, created_at, last_run_at, last_status, next_run_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, prompt = excluded.prompt,
+        schedule = excluded.schedule, enabled = excluded.enabled,
+        conversation_id = excluded.conversation_id, last_run_at = excluded.last_run_at,
+        last_status = excluded.last_status, next_run_at = excluded.next_run_at`,
+      r.id,
+      r.botId,
+      r.name,
+      r.prompt,
+      toJson(r.schedule),
+      r.enabled ? 1 : 0,
+      r.conversationId,
+      r.createdByBotId,
+      r.createdAt,
+      r.lastRunAt,
+      r.lastStatus,
+      r.nextRunAt,
+    );
+  }
+
+  getRoutine(id: string): Routine | null {
+    const row = this.db.get('SELECT * FROM routines WHERE id = ?', id);
+    return row ? this.#routine(row) : null;
+  }
+
+  /** Routines of one bot, or of every bot, oldest first. */
+  listRoutines(botId: string | null): Routine[] {
+    const rows =
+      botId === null
+        ? this.db.all('SELECT * FROM routines ORDER BY created_at, id')
+        : this.db.all('SELECT * FROM routines WHERE bot_id = ? ORDER BY created_at, id', botId);
+    return rows.map((r) => this.#routine(r));
+  }
+
+  deleteRoutine(id: string): void {
+    this.db.run('DELETE FROM routines WHERE id = ?', id);
   }
 
   // --- Turns -----------------------------------------------------------------------------------

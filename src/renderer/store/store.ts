@@ -33,6 +33,7 @@ import {
   type Item,
   type ItemChange,
   type ProviderInfo,
+  type Routine,
   type Settings,
   type Turn,
 } from '../../shared/model';
@@ -94,6 +95,8 @@ export interface KozmoState {
   /** Increases with every new `lastError`, so the same error twice is shown twice. */
   errorSerial: number;
   settings: Settings | null;
+  /** Every bot's routines, by routine id. */
+  routines: Record<string, Routine>;
   firstRun: FirstRunState | null;
   engine: EngineStatus | null;
   /** True once an engine was found in this session, so losing it can be told from never having one. */
@@ -204,6 +207,7 @@ function initialState(): KozmoState {
     lastError: null,
     errorSerial: 0,
     settings: null,
+    routines: {},
     firstRun: null,
     engine: null,
     engineSeen: false,
@@ -604,10 +608,20 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
             ...(leaving ? { selectedBotId: null, selectedConversationId: null } : {}),
           };
         }),
+      'routine.changed': ({ routine }) =>
+        set((s) => ({ routines: { ...s.routines, [routine.id]: routine } })),
+      'routine.removed': ({ routineId }) =>
+        set((s) => {
+          const { [routineId]: _removed, ...routines } = s.routines;
+          return { routines };
+        }),
       'bot.removed': ({ botId }) =>
         set((s) => {
           const { [botId]: _removed, ...bots } = s.bots;
           return {
+            routines: Object.fromEntries(
+              Object.entries(s.routines).filter(([, r]) => r.botId !== botId),
+            ),
             bots,
             botOrder: s.botOrder.filter((id) => id !== botId),
             ...(s.selectedBotId === botId
@@ -681,17 +695,27 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
           set({ appInfo, ready: true });
           return;
         }
-        const [settings, firstRun, providers, connections, bots, activity, computers, approvals] =
-          await Promise.all([
-            api.invoke('settings.get', {}),
-            api.invoke('firstRun.get', {}),
-            api.invoke('providers.list', {}),
-            api.invoke('connections.list', {}),
-            api.invoke('bots.list', { includeArchived: false }),
-            api.invoke('bots.activity', {}),
-            api.invoke('computers.list', {}),
-            api.invoke('approvals.list', {}),
-          ]);
+        const [
+          settings,
+          firstRun,
+          providers,
+          connections,
+          bots,
+          activity,
+          computers,
+          approvals,
+          routines,
+        ] = await Promise.all([
+          api.invoke('settings.get', {}),
+          api.invoke('firstRun.get', {}),
+          api.invoke('providers.list', {}),
+          api.invoke('connections.list', {}),
+          api.invoke('bots.list', { includeArchived: false }),
+          api.invoke('bots.activity', {}),
+          api.invoke('computers.list', {}),
+          api.invoke('approvals.list', {}),
+          api.invoke('routines.list', { botId: null }),
+        ]);
         const botMap = byId(bots, (b) => b.id);
         set({
           appInfo,
@@ -704,6 +728,7 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
           activity: byId(activity, (a) => a.botId),
           computers: byId(computers, (c) => c.id),
           approvals: byId(approvals, (a) => a.id),
+          routines: byId(routines, (r) => r.id),
           ready: true,
         });
         void get().refreshEngine();
@@ -904,6 +929,8 @@ type EventHandlers = {
       | 'conversation.removed'
       | 'bot.changed'
       | 'bot.removed'
+      | 'routine.changed'
+      | 'routine.removed'
       | 'bot.activity'
       | 'computer.changed'
       | 'computer.removed'

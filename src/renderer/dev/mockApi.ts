@@ -50,6 +50,7 @@ import {
   type ToolCallItem,
   type ModelPrice,
   type Price,
+  type Routine,
   type TokenTotals,
   type Turn,
   type UsageSummary,
@@ -273,6 +274,7 @@ const mockBuiltInPrices: Readonly<Record<string, Price>> = {
 };
 
 export class MockBackend {
+  readonly routines = new Map<string, Routine>();
   prices: Record<string, Price> = { ...mockBuiltInPrices };
   readonly customPrices = new Set<string>();
   readonly listeners = new Set<(name: string, payload: unknown) => void>();
@@ -486,6 +488,7 @@ export class MockBackend {
       let at = now - 3 * HOUR;
       this.seedItem(c.id, t, at, {
         type: 'user-message',
+        author: null,
         text: 'Can you check what our three closest competitors charge now? I heard Northwind raised prices.',
       });
       this.seedItem(c.id, t, (at += 4000), {
@@ -552,6 +555,7 @@ export class MockBackend {
       const t2 = this.seedTurn(c.id, now - 2 * HOUR, null);
       this.seedItem(c.id, t2, now - 2 * HOUR, {
         type: 'user-message',
+        author: null,
         text: 'Great. Keep an eye on Northwind and tell me if they change again.',
       });
       this.seedItem(c.id, t2, now - 2 * HOUR + 4000, {
@@ -559,6 +563,39 @@ export class MockBackend {
         text: 'Will do. I added a note to my memory to check their pricing page on the first Monday of each month, and I will tell you here when something changes.',
       });
       this.createConversation(ada.id, 'Weekly market notes', now - 2 * DAY);
+      this.settings = { ...this.settings, chiefBotId: ada.id };
+      const routines: Routine[] = [
+        {
+          id: newId('routine'),
+          botId: ada.id,
+          name: 'Morning market check',
+          prompt:
+            'Check the pricing pages of Northwind, Fabrikam and Contoso. Tell me only what changed since yesterday.',
+          schedule: { kind: 'daily', time: '09:00', days: [1, 2, 3, 4, 5] },
+          enabled: true,
+          conversationId: null,
+          createdByBotId: null,
+          createdAt: now - 6 * DAY,
+          lastRunAt: now - 5 * HOUR,
+          lastStatus: 'completed',
+          nextRunAt: now + 19 * HOUR,
+        },
+        {
+          id: newId('routine'),
+          botId: ada.id,
+          name: 'Inbox sweep',
+          prompt: 'Read the shared inbox folder and file each new document where it belongs.',
+          schedule: { kind: 'interval', minutes: 120 },
+          enabled: false,
+          conversationId: null,
+          createdByBotId: ada.id,
+          createdAt: now - 2 * DAY,
+          lastRunAt: now - 1 * DAY,
+          lastStatus: 'failed',
+          nextRunAt: null,
+        },
+      ];
+      for (const routine of routines) this.routines.set(routine.id, routine);
       const archived = this.createConversation(ada.id, 'Sources for the Q3 report', now - 9 * DAY);
       this.conversations.set(archived.id, { ...archived, archivedAt: now - 8 * DAY });
     }
@@ -575,6 +612,7 @@ export class MockBackend {
       let at = now - 40 * MINUTE;
       this.seedItem(c.id, t, at, {
         type: 'user-message',
+        author: null,
         text: 'storage.test.ts fails about once in twenty runs on CI. Can you find out why and fix it?',
       });
       this.seedItem(c.id, t, (at += 3000), {
@@ -664,6 +702,7 @@ export class MockBackend {
       const t2 = this.seedTurn(c.id, now - 2 * MINUTE, null, 'waiting-approval');
       this.seedItem(c.id, t2, now - 2 * MINUTE, {
         type: 'user-message',
+        author: null,
         text: 'Nice. Clean the build cache and run the whole suite once more before I merge.',
       });
       const pendingTool = this.seedTool(
@@ -688,6 +727,7 @@ export class MockBackend {
       const t = this.seedTurn(c.id, now - 1 * DAY, null);
       this.seedItem(c.id, t, now - 1 * DAY, {
         type: 'user-message',
+        author: null,
         text: 'Draft the launch post for Thursday. Keep it under 300 words.',
       });
       this.seedItem(c.id, t, now - 1 * DAY + 3000, {
@@ -718,6 +758,7 @@ export class MockBackend {
       const t = this.seedTurn(c.id, now - 4 * DAY, null);
       this.seedItem(c.id, t, now - 4 * DAY, {
         type: 'user-message',
+        author: null,
         text: 'Why did the cloud bill go up in October?',
       });
       this.seedItem(c.id, t, now - 4 * DAY + 5000, {
@@ -746,6 +787,7 @@ export class MockBackend {
       });
       this.seedItem(c.id, t, at, {
         type: 'user-message',
+        author: null,
         text: `Step ${round + 1}: ${['move the copy task into its own script', 'make the clean step cross-platform', 'cache the TypeScript build', 'split the packaging config', 'remove the unused postinstall hook'][round % 5]}.`,
       });
       this.seedItem(c.id, t, (at += 2000), {
@@ -838,6 +880,7 @@ export class MockBackend {
     const conversation: Conversation = {
       id: newId('conversation'),
       botId,
+      origin: null,
       title: title ?? 'New conversation',
       titleIsCustom: title !== null,
       agentSessionId: null,
@@ -1171,6 +1214,7 @@ export class MockBackend {
       createdAt: now,
       type: 'user-message' as const,
       text,
+      author: null,
     };
     this.addItem(item);
     const run: RunningTurn = { turn, timers: new Set(), approval: null, onApproval: null };
@@ -2082,6 +2126,63 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       m.settings = next;
       m.emit('settings.changed', { settings: next });
       return next;
+    },
+    'bots.setChief': ({ botId }) => {
+      m.settings = { ...m.settings, chiefBotId: botId };
+      m.emit('settings.changed', { settings: m.settings });
+      return m.settings;
+    },
+    'routines.list': ({ botId }) =>
+      [...m.routines.values()].filter((r) => botId === null || r.botId === botId),
+    'routines.create': (input) => {
+      const routine: Routine = {
+        id: newId('routine'),
+        ...input,
+        conversationId: null,
+        createdByBotId: null,
+        createdAt: Date.now(),
+        lastRunAt: null,
+        lastStatus: null,
+        nextRunAt: input.enabled ? Date.now() + 3_600_000 : null,
+      };
+      m.routines.set(routine.id, routine);
+      m.emit('routine.changed', { routine });
+      return routine;
+    },
+    'routines.update': ({ routineId, patch }) => {
+      const current = m.routines.get(routineId);
+      if (!current) throw new KozmoError('NOT_FOUND');
+      const routine: Routine = { ...current };
+      if (patch.name !== undefined) routine.name = patch.name;
+      if (patch.prompt !== undefined) routine.prompt = patch.prompt;
+      if (patch.schedule !== undefined) routine.schedule = patch.schedule;
+      if (patch.enabled !== undefined) {
+        routine.enabled = patch.enabled;
+        routine.nextRunAt = patch.enabled ? Date.now() + 3_600_000 : null;
+      }
+      m.routines.set(routineId, routine);
+      m.emit('routine.changed', { routine });
+      return routine;
+    },
+    'routines.delete': ({ routineId }) => {
+      m.routines.delete(routineId);
+      m.emit('routine.removed', { routineId });
+      return null;
+    },
+    'routines.run': ({ routineId }) => {
+      const current = m.routines.get(routineId);
+      if (!current) throw new KozmoError('NOT_FOUND');
+      const routine: Routine = { ...current, lastRunAt: Date.now(), lastStatus: 'running' };
+      m.routines.set(routineId, routine);
+      m.emit('routine.changed', { routine });
+      later(2500, () => {
+        const done: Routine = { ...routine, lastStatus: 'completed' };
+        if (m.routines.has(routineId)) {
+          m.routines.set(routineId, done);
+          m.emit('routine.changed', { routine: done });
+        }
+      });
+      return routine;
     },
     'usage.summary': ({ days }) => mockUsageSummary(m, days),
     'usage.prices': () => mockPrices(m),

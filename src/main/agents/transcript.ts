@@ -11,6 +11,7 @@ import type {
   ToolCallItem,
   ToolKind,
   ToolStatus,
+  MessageAuthor,
   Usage,
   UserMessageItem,
 } from '../../shared/model';
@@ -247,8 +248,8 @@ export class Transcript {
     this.#deps.batcher.upsert(item);
   }
 
-  userMessage(text: string): UserMessageItem {
-    const item: UserMessageItem = { ...this.#base(), type: 'user-message', text };
+  userMessage(text: string, author: MessageAuthor | null = null): UserMessageItem {
+    const item: UserMessageItem = { ...this.#base(), type: 'user-message', text, author };
     this.#emit(item);
     return item;
   }

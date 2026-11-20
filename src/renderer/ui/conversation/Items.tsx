@@ -4,6 +4,7 @@ import {
   Circle,
   CircleCheck,
   CircleDashed,
+  Clock,
   Info,
   ListChecks,
   ShieldQuestion,
@@ -14,6 +15,7 @@ import {
   isTurnFinished,
   type ApprovalRequestItem,
   type Item,
+  type MessageAuthor,
   type NoticeItem,
   type PlanItem,
 } from '../../../shared/model';
@@ -29,6 +31,28 @@ import { Button, Kbd } from '../primitives/Button';
 import { Callout } from '../primitives/States';
 import { Markdown } from './Markdown';
 import { toolIcons } from './ToolCalls';
+
+/** Who wrote to the bot, when it was another bot or one of its routines. */
+function MessageAuthorLine({ author }: { author: MessageAuthor }) {
+  const other = useKozmo((s) => (author.kind === 'bot' ? s.bots[author.botId] : undefined));
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-fg-2" data-testid="message-author">
+      {author.kind === 'bot' ? (
+        <>
+          {other ? <Avatar avatar={other.avatar} size={16} animated={false} /> : null}
+          <span className="font-medium text-fg">{other?.name ?? author.name}</span>
+          <span className="text-fg-3">wrote</span>
+        </>
+      ) : (
+        <>
+          <Clock size={12} aria-hidden />
+          <span className="text-fg-3">Routine</span>
+          <span className="font-medium text-fg">{author.name}</span>
+        </>
+      )}
+    </span>
+  );
+}
 
 /** The bot's name above what it says. Memoised: its message re-renders on every streamed chunk. */
 export const AuthorLine = memo(function AuthorLine({
@@ -82,7 +106,8 @@ function ItemBody({ item, streaming }: { item: Item; streaming: boolean }) {
   switch (item.type) {
     case 'user-message':
       return (
-        <div className="flex justify-end">
+        <div className="flex flex-col items-end gap-1">
+          {item.author ? <MessageAuthorLine author={item.author} /> : null}
           <div
             className="selectable max-w-[85%] rounded-xl rounded-br-sm border border-line bg-surface px-3.5 py-2 text-base whitespace-pre-wrap text-fg [overflow-wrap:anywhere]"
             data-testid="user-message"

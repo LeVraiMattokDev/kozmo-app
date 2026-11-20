@@ -9,6 +9,8 @@ import {
   Plus,
   Search,
   BarChart3,
+  CalendarClock,
+  Crown,
   Settings,
   UserRoundPen,
 } from 'lucide-react';
@@ -179,6 +181,7 @@ const BotRow = memo(function BotRow({
   const activity = useKozmo((s) => s.activity[botId]?.state ?? 'idle');
   const status = useBotStatus(botId);
   const unread = useBotUnread(botId);
+  const chief = useKozmo((s) => s.settings?.chiefBotId === botId);
   const actions = useActions();
   const reorder = useKozmo((s) => s.reorderBot);
   const store = useKozmoStore();
@@ -283,6 +286,13 @@ const BotRow = memo(function BotRow({
             )}
           >
             {bot.name}
+            {chief ? (
+              <Crown
+                size={12}
+                className="ml-1.5 inline-block -translate-y-px text-warning"
+                aria-label="Chief of the team"
+              />
+            ) : null}
           </span>
           <span
             className={cx(
@@ -348,6 +358,24 @@ const BotRow = memo(function BotRow({
               <MenuContent align="start">
                 <MenuItem icon={<UserRoundPen size={14} />} onSelect={() => actions.editBot(botId)}>
                   Edit {bot.name}
+                </MenuItem>
+                <MenuItem
+                  icon={<CalendarClock size={14} />}
+                  onSelect={() =>
+                    useUi.getState().setEditor({ mode: 'edit', botId, tab: 'routines' })
+                  }
+                >
+                  Routines
+                </MenuItem>
+                <MenuItem
+                  icon={<Crown size={14} />}
+                  onSelect={() =>
+                    void api
+                      .invoke('bots.setChief', { botId: chief ? null : botId })
+                      .catch((e: unknown) => toastError(asUserError(e)))
+                  }
+                >
+                  {chief ? 'Remove as chief' : 'Make chief of the team'}
                 </MenuItem>
                 <MenuItem
                   icon={<Monitor size={14} />}

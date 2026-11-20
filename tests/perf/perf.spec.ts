@@ -44,6 +44,7 @@ function longTranscript(conversationId: string, now: number): Item[] {
           ...base,
           type: 'user-message',
           text: `Question number ${seq}: what should we do next?`,
+          author: null,
         });
         break;
       case 1:
@@ -131,6 +132,7 @@ function seed(dataDir: string): void {
       store.insertConversation({
         id,
         botId,
+        origin: null,
         title,
         titleIsCustom: true,
         agentSessionId: null,
@@ -152,6 +154,7 @@ function seed(dataDir: string): void {
           seq: 0,
           createdAt: now,
           type: 'user-message',
+          author: null,
           text: 'Hi',
         },
       ],

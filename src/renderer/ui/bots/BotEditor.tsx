@@ -21,6 +21,7 @@ import { ChoiceList, Field, Input, Select, Textarea, type SelectOption } from '.
 import { Confirm, Modal } from '../primitives/Overlay';
 import { Callout, ErrorState, Pill, Skeleton } from '../primitives/States';
 import { AvatarBuilder, randomAvatar } from './AvatarBuilder';
+import { RoutinesTab } from './RoutinesTab';
 
 /** Splits a command line on spaces, keeping quoted parts together. */
 export function splitCommandLine(line: string): string[] {
@@ -745,6 +746,7 @@ function EditBot({ botId, tab, onClose }: { botId: string; tab: EditorTab; onClo
             [
               ['profile', 'Profile'],
               ['agent', 'Agent'],
+              ['routines', 'Routines'],
               ['memory', 'Memory'],
               ['danger', 'Archive or delete'],
             ] as const
@@ -763,6 +765,9 @@ function EditBot({ botId, tab, onClose }: { botId: string; tab: EditorTab; onClo
         </Tabs.Content>
         <Tabs.Content value="agent">
           <AgentTab bot={bot} />
+        </Tabs.Content>
+        <Tabs.Content value="routines">
+          <RoutinesTab bot={bot} onOpenConversation={onClose} />
         </Tabs.Content>
         <Tabs.Content value="memory" className="flex min-h-0 flex-1 flex-col">
           <MemoryTab bot={bot} />

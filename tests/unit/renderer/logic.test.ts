@@ -35,7 +35,7 @@ describe('incremental Markdown', () => {
 describe('rows', () => {
   const base = { conversationId: 'c', createdAt: 0 };
   const items: Record<string, Item> = {
-    u: { ...base, id: 'u', seq: 0, turnId: 't', type: 'user-message', text: 'hi' },
+    u: { ...base, id: 'u', seq: 0, turnId: 't', type: 'user-message', text: 'hi', author: null },
     a: {
       ...base,
       id: 'a',

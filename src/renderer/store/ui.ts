@@ -8,7 +8,7 @@ import { isBoolean, isNumber, isRecordOf, isString, readPref, writePref } from '
 
 export type MainView = 'chat' | 'connections' | 'usage' | 'settings';
 export type ComputerTab = 'activity' | 'terminal' | 'files' | 'shared';
-export type EditorTab = 'profile' | 'agent' | 'memory' | 'danger';
+export type EditorTab = 'profile' | 'agent' | 'routines' | 'memory' | 'danger';
 
 export type EditorState =
   { mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; botId: string; tab: EditorTab };

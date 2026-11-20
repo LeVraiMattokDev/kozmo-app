@@ -48,6 +48,7 @@ export function makeConversation(
   return {
     id: nextId('v'),
     botId,
+    origin: null,
     title: 'New conversation',
     titleIsCustom: false,
     agentSessionId: null,

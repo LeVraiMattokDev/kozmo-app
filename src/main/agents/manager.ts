@@ -17,6 +17,7 @@ import {
   type BotActivityState,
   type Conversation,
   type Item,
+  type MessageAuthor,
   type ModelInfo,
   type ProviderManifest,
   type StopReason,
@@ -70,6 +71,10 @@ export interface AgentManagerDeps {
    * Credential files are put in place here.
    */
   prepareAgent: (bot: Bot, computer: Computer) => Promise<AgentPreparation>;
+  /** What the bot is told about its team and the `kozmo` command, added to its brief. */
+  teamBrief?: (bot: Bot, computer: Computer) => string | null;
+  /** A turn ended, however it ended. */
+  onTurnFinished?: (turn: Turn, botId: string) => void;
   /** A turn of this provider's agent completed: its credential works. */
   onTurnSucceeded?: (bot: Bot, computer: Computer) => void;
   /** Models an agent reported for a session (refines `providers.models`). */
@@ -245,7 +250,11 @@ export class AgentManager {
    * Starts a turn: records the message, then runs the agent in the background. Returns as soon
    * as the turn exists.
    */
-  send(conversationId: string, text: string): { turn: Turn; item: UserMessageItem } {
+  send(
+    conversationId: string,
+    text: string,
+    author: MessageAuthor | null = null,
+  ): { turn: Turn; item: UserMessageItem } {
     if (this.#shuttingDown) throw new KozmoError('APP_CLOSING');
     const { store } = this.#deps;
     const conversation = this.#conversation(conversationId);
@@ -279,7 +288,7 @@ export class AgentManager {
     };
     live.run = run;
     live.transcript.beginTurn(turn.id);
-    const item = live.transcript.userMessage(text);
+    const item = live.transcript.userMessage(text, author);
     this.#deps.batcher.flush(conversationId);
     store.saveTurn(turn);
     this.#deps.events.emit('turn.changed', { turn });
@@ -293,7 +302,14 @@ export class AgentManager {
     this.#deps.events.emit('conversation.changed', { conversation: updated });
     this.#updateActivity(bot.id);
 
-    void this.#runTurn(live, run, bot, text).catch((error: unknown) => {
+    // A bot is told who is writing: a message from another bot or from a routine is not the person.
+    const prompt =
+      author?.kind === 'bot'
+        ? `[Message from ${author.name}, another bot of your team. Your reply goes back to ${author.name}, not to the person.]\n\n${text}`
+        : author?.kind === 'routine'
+          ? `[Routine "${author.name}", run by the clock: nobody is waiting at the screen.]\n\n${text}`
+          : text;
+    void this.#runTurn(live, run, bot, prompt).catch((error: unknown) => {
       // #runTurn handles its own failures; this is a last resort so a turn never stays open.
       this.#deps.log(`Turn runner failed: ${describeError(error)}`);
       this.#finish(live, run, 'failed', 'error', toUserError(error));
@@ -585,7 +601,7 @@ export class AgentManager {
     const conversation = this.#conversation(live.conversationId);
     const caps = connection.capabilities;
     const cwd = computer.toAgentPath(computer.homePath);
-    const instructions = buildInstructions(bot, computer);
+    const instructions = buildInstructions(bot, computer, this.#deps.teamBrief?.(bot, computer));
     const delivery = instructionsFor(manifest, computer.kind);
     const useSystemPrompt =
       delivery.kind === 'system-prompt' && caps.sessionCapabilities?.systemPrompt != null;
@@ -987,6 +1003,36 @@ export class AgentManager {
       this.#deps.events.emit('conversation.changed', { conversation: updated });
     }
     this.#updateActivity(run.botId);
+    for (const waiter of this.#turnWaiters.get(run.turn.id) ?? []) waiter(run.turn);
+    this.#turnWaiters.delete(run.turn.id);
+    try {
+      this.#deps.onTurnFinished?.(run.turn, run.botId);
+    } catch (e) {
+      this.#deps.log(`A turn listener failed: ${describeError(e)}`);
+    }
+  }
+
+  readonly #turnWaiters = new Map<string, ((turn: Turn) => void)[]>();
+
+  /** Resolves with the turn once it has ended (at once when it already has). */
+  waitForTurn(turnId: string): Promise<Turn> {
+    const stored = this.#deps.store.getTurn(turnId);
+    if (stored && isTurnFinished(stored.state)) return Promise.resolve(stored);
+    return new Promise((resolve) => {
+      const list = this.#turnWaiters.get(turnId) ?? [];
+      list.push(resolve);
+      this.#turnWaiters.set(turnId, list);
+    });
+  }
+
+  /** What the bot answered in a turn: the text of its messages, in order. */
+  replyOf(turnId: string): string {
+    return this.#deps.store
+      .listTurnItems(turnId)
+      .filter((item): item is Extract<Item, { type: 'bot-message' }> => item.type === 'bot-message')
+      .map((item) => item.text.trim())
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   // --- Activity --------------------------------------------------------------------------------
@@ -1170,7 +1216,11 @@ export function titleFromMessage(text: string): string {
 }
 
 /** The standing brief given to a bot's agent. */
-export function buildInstructions(bot: Bot, computer: Computer): string {
+export function buildInstructions(
+  bot: Bot,
+  computer: Computer,
+  teamBrief: string | null = null,
+): string {
   const memory = computer.toAgentPath(`${computer.homePath.replace(/\/$/, '')}/MEMORY.md`);
   const who = bot.role ? `You are ${bot.name}, ${bot.role}.` : `You are ${bot.name}.`;
   const parts = [who];
@@ -1178,6 +1228,7 @@ export function buildInstructions(bot: Bot, computer: Computer): string {
   parts.push(
     `Your memory is the file ${memory}. Read it at the start of a conversation and keep it up to date with what you learn that will matter later.`,
   );
+  if (teamBrief) parts.push(teamBrief);
   return parts.join('\n\n');
 }
 
