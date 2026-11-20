@@ -9,6 +9,7 @@ import {
   SettingsSchema,
   SharedFolderSchema,
   UsageSchema,
+  type Usage,
   defaultSettings,
   type Approval,
   type Bot,
@@ -407,6 +408,21 @@ export class Store {
   }
 
   /** Turns that were not finished, for recovery after a crash. */
+  /** Every turn since `since` (`null`: all of them) with its bot, for the usage summary. */
+  listUsage(since: number | null): { botId: string; startedAt: number; usage: Usage | null }[] {
+    const rows = this.db.all(
+      `SELECT c.bot_id AS bot_id, t.started_at AS started_at, t.usage AS usage
+         FROM turns t JOIN conversations c ON c.id = t.conversation_id
+        WHERE t.started_at >= ? ORDER BY t.started_at`,
+      since ?? 0,
+    );
+    return rows.map((row) => ({
+      botId: String(row['bot_id']),
+      startedAt: Number(row['started_at']),
+      usage: jsonOrNull(row, 'usage', UsageSchema),
+    }));
+  }
+
   listUnfinishedTurns(): Turn[] {
     return this.db
       .all(

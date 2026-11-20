@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { UserError } from '../../shared/errors';
 import { isBoolean, isNumber, isRecordOf, isString, readPref, writePref } from '../lib/persist';
 
-export type MainView = 'chat' | 'connections' | 'settings';
+export type MainView = 'chat' | 'connections' | 'usage' | 'settings';
 export type ComputerTab = 'activity' | 'terminal' | 'files' | 'shared';
 export type EditorTab = 'profile' | 'agent' | 'memory' | 'danger';
 

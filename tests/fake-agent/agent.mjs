@@ -332,7 +332,15 @@ async function runPrompt(session, prompt) {
   const finish = (stopReason = 'end_turn') => {
     if (reply) session.history.push({ role: 'agent', text: reply });
     saveSession(session);
-    return { stopReason: session.cancelled ? 'cancelled' : stopReason };
+    // Token counts of the turn, as agents that report them do.
+    const usage = {
+      inputTokens: 1200 + text.length,
+      outputTokens: 340,
+      cachedReadTokens: 5000,
+      cachedWriteTokens: 0,
+      totalTokens: 6540 + text.length,
+    };
+    return { stopReason: session.cancelled ? 'cancelled' : stopReason, usage };
   };
   const streamReply = async (body, streamOptions) => {
     reply += body;

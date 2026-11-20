@@ -48,7 +48,11 @@ import {
   type SignInSession,
   type ThoughtItem,
   type ToolCallItem,
+  type ModelPrice,
+  type Price,
+  type TokenTotals,
   type Turn,
+  type UsageSummary,
 } from '../../shared/model';
 import {
   failingRunOutput,
@@ -248,7 +252,29 @@ interface MockTerminal {
 }
 
 /** The in-memory backend. Exposed for tests that need to inspect it. */
+type ContextUse = Pick<
+  NonNullable<Turn['usage']>,
+  'contextUsed' | 'contextSize' | 'costAmount' | 'costCurrency'
+>;
+
+/** The model each sample provider answers with. */
+const mockModelOf: Readonly<Record<string, string>> = {
+  claude: 'claude-opus-5-5',
+  codex: 'gpt-5.5',
+  gemini: 'gemini-3.1-pro-preview',
+  opencode: 'opencode/big-pickle',
+};
+
+const mockBuiltInPrices: Readonly<Record<string, Price>> = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  'gpt-5.5': { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 5 },
+  'gemini-3.1-pro-preview': { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2 },
+};
+
 export class MockBackend {
+  prices: Record<string, Price> = { ...mockBuiltInPrices };
+  readonly customPrices = new Set<string>();
   readonly listeners = new Set<(name: string, payload: unknown) => void>();
   readonly bots = new Map<string, Bot>();
   readonly computers = new Map<string, Computer>();
@@ -825,10 +851,26 @@ export class MockBackend {
     return conversation;
   }
 
+  /** Tokens a turn of this size would have spent, with the bot's provider and a priced model. */
+  usageFor(conversationId: string, context: ContextUse): NonNullable<Turn['usage']> {
+    const botId = this.conversations.get(conversationId)?.botId ?? '';
+    const providerId = this.bots.get(botId)?.providerId ?? null;
+    const used = context.contextUsed ?? 0;
+    return {
+      ...context,
+      inputTokens: Math.round(used * 0.22),
+      outputTokens: Math.round(used * 0.06),
+      cacheReadTokens: Math.round(used * 0.9),
+      cacheWriteTokens: Math.round(used * 0.12),
+      providerId,
+      model: providerId ? (mockModelOf[providerId] ?? null) : null,
+    };
+  }
+
   seedTurn(
     conversationId: string,
     at: number,
-    usage: Turn['usage'],
+    context: ContextUse | null,
     state: Turn['state'] = 'completed',
   ): string {
     const turn: Turn = {
@@ -836,7 +878,7 @@ export class MockBackend {
       conversationId,
       state,
       stopReason: state === 'completed' ? 'end_turn' : null,
-      usage,
+      usage: context ? this.usageFor(conversationId, context) : null,
       error: null,
       startedAt: at,
       endedAt: state === 'completed' ? at + 30_000 : null,
@@ -1527,12 +1569,12 @@ export class MockBackend {
       state,
       stopReason:
         state === 'completed' ? 'end_turn' : state === 'cancelled' ? 'cancelled' : 'error',
-      usage: {
+      usage: this.usageFor(conversationId, {
         contextUsed: Math.min(used, 200_000),
         contextSize: 200_000,
         costAmount: state === 'completed' ? Math.round(used / 1000) / 100 : null,
         costCurrency: 'USD',
-      },
+      }),
       error,
       endedAt: now,
     });
@@ -1726,6 +1768,110 @@ const signInScripts: Partial<Record<string, SignInScript>> = {
     finish: 'never',
   },
 };
+
+/** Token use of every seeded and simulated turn, summed as the core does. */
+function mockUsageSummary(m: MockBackend, days: number | null): UsageSummary {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const since = days === null ? null : start.getTime() - (days - 1) * 86_400_000;
+  const totals = (): TokenTotals => ({
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    turns: 0,
+    unreportedTurns: 0,
+    estimatedCost: 0,
+    unpricedTokens: 0,
+  });
+  const total = totals();
+  const bots = new Map<string, TokenTotals>();
+  const models = new Map<
+    string,
+    TokenTotals & { providerId: string | null; model: string | null }
+  >();
+  const days_ = new Map<string, TokenTotals>();
+  const count = (t: TokenTotals, usage: Turn['usage']): void => {
+    t.turns += 1;
+    if (!usage || usage.inputTokens === null) {
+      t.unreportedTurns += 1;
+      return;
+    }
+    const price = usage.model ? m.prices[usage.model] : undefined;
+    const tokens = [
+      usage.inputTokens,
+      usage.outputTokens ?? 0,
+      usage.cacheReadTokens ?? 0,
+      usage.cacheWriteTokens ?? 0,
+    ] as const;
+    t.inputTokens += tokens[0];
+    t.outputTokens += tokens[1];
+    t.cacheReadTokens += tokens[2];
+    t.cacheWriteTokens += tokens[3];
+    if (price)
+      t.estimatedCost +=
+        (tokens[0] * price.input +
+          tokens[1] * price.output +
+          tokens[2] * price.cacheRead +
+          tokens[3] * price.cacheWrite) /
+        1e6;
+    else t.unpricedTokens += tokens[0] + tokens[1] + tokens[2] + tokens[3];
+  };
+  for (const [conversationId, turns] of m.turns) {
+    const botId = m.conversations.get(conversationId)?.botId;
+    if (!botId) continue;
+    for (const turn of turns) {
+      if (since !== null && turn.startedAt < since) continue;
+      count(total, turn.usage);
+      let bot = bots.get(botId);
+      if (!bot) bots.set(botId, (bot = totals()));
+      count(bot, turn.usage);
+      const date = new Date(turn.startedAt);
+      const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      let ofDay = days_.get(day);
+      if (!ofDay) days_.set(day, (ofDay = totals()));
+      count(ofDay, turn.usage);
+      const key = `${turn.usage?.providerId ?? ''}/${turn.usage?.model ?? ''}`;
+      let model = models.get(key);
+      if (!model)
+        models.set(
+          key,
+          (model = {
+            ...totals(),
+            providerId: turn.usage?.providerId ?? null,
+            model: turn.usage?.model ?? null,
+          }),
+        );
+      count(model, turn.usage);
+    }
+  }
+  const spent = (t: TokenTotals): number =>
+    t.inputTokens + t.outputTokens + t.cacheReadTokens + t.cacheWriteTokens;
+  return {
+    since,
+    total,
+    byBot: [...bots].map(([botId, t]) => ({ ...t, botId })).sort((a, b) => spent(b) - spent(a)),
+    byModel: [...models.values()]
+      .map((t) => ({ ...t, priced: t.model !== null && m.prices[t.model] !== undefined }))
+      .sort((a, b) => spent(b) - spent(a)),
+    byDay: [...days_].map(([day, t]) => ({ ...t, day })).sort((a, b) => a.day.localeCompare(b.day)),
+  };
+}
+
+function mockPrices(m: MockBackend): ModelPrice[] {
+  const seen = new Set<string>();
+  for (const turns of m.turns.values())
+    for (const turn of turns) if (turn.usage?.model) seen.add(turn.usage.model);
+  return [...new Set([...seen, ...Object.keys(m.prices)])].sort().map((model) => {
+    const price = m.prices[model] ?? null;
+    return {
+      model,
+      price,
+      origin: price === null ? 'unknown' : m.customPrices.has(model) ? 'custom' : 'built-in',
+      source: price !== null && !m.customPrices.has(model) ? 'Sample price list' : null,
+    };
+  });
+}
 
 function mockHandlers(m: MockBackend): CallHandlers<void> {
   const signIns = new Map<
@@ -1936,6 +2082,20 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       m.settings = next;
       m.emit('settings.changed', { settings: next });
       return next;
+    },
+    'usage.summary': ({ days }) => mockUsageSummary(m, days),
+    'usage.prices': () => mockPrices(m),
+    'usage.setPrice': ({ model, price }) => {
+      if (price === null) {
+        m.customPrices.delete(model);
+        const original = mockBuiltInPrices[model];
+        if (original) m.prices[model] = original;
+        else m.prices = Object.fromEntries(Object.entries(m.prices).filter(([k]) => k !== model));
+      } else {
+        m.customPrices.add(model);
+        m.prices[model] = price;
+      }
+      return mockPrices(m);
     },
     'system.copyText': async ({ text }) => {
       await navigator.clipboard.writeText(text);

@@ -8,6 +8,7 @@ import {
   Plug,
   Plus,
   Search,
+  BarChart3,
   Settings,
   UserRoundPen,
 } from 'lucide-react';
@@ -424,6 +425,13 @@ function RailFooter({ collapsed }: { collapsed: boolean }) {
         onClick={actions.openConnections}
         badge={connectionTrouble ? <StatusDot tone="warning" /> : null}
         badgeLabel={connectionTrouble ? 'A bot’s agent is not connected' : undefined}
+      />
+      <FooterItem
+        collapsed={collapsed}
+        icon={<BarChart3 size={16} aria-hidden />}
+        label="Usage"
+        active={view === 'usage'}
+        onClick={actions.openUsage}
       />
       <FooterItem
         collapsed={collapsed}

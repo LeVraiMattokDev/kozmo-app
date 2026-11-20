@@ -31,6 +31,7 @@ import { EmptyState, Skeleton } from './primitives/States';
 const ComputerPanel = lazy(() => import('./computer/ComputerPanel'));
 const ConnectionsPage = lazy(() => import('./connections/ConnectionsPage'));
 const SettingsPage = lazy(() => import('./settings/SettingsPage'));
+const UsagePage = lazy(() => import('./usage/UsagePage'));
 const BotEditor = lazy(() => import('./bots/BotEditor'));
 const FirstRun = lazy(() => import('./firstrun/FirstRun'));
 
@@ -226,6 +227,10 @@ function Frame() {
         {view === 'connections' ? (
           <Suspense fallback={<PageFallback />}>
             <ConnectionsPage />
+          </Suspense>
+        ) : view === 'usage' ? (
+          <Suspense fallback={<PageFallback />}>
+            <UsagePage />
           </Suspense>
         ) : view === 'settings' ? (
           <Suspense fallback={<PageFallback />}>

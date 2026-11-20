@@ -115,7 +115,27 @@ describe('ACP client against the fake agent', () => {
       contextUsed: 1234,
       contextSize: 200000,
       costCurrency: 'USD',
+      // The tokens the agent reported for the turn, with who answered.
+      inputTokens: 1200 + 'hello there'.length,
+      outputTokens: 340,
+      cacheReadTokens: 5000,
+      cacheWriteTokens: 0,
+      providerId: 'fake',
     });
+    const summary = await t.call('usage.summary', { days: 7 });
+    expect(summary.total).toMatchObject({ turns: 1, unreportedTurns: 0, outputTokens: 340 });
+    expect(summary.byBot).toHaveLength(1);
+    // The fake agent's model has no price until the person gives one.
+    expect(summary.total.estimatedCost).toBe(0);
+    const model = summary.byModel[0]?.model;
+    if (model) {
+      await t.call('usage.setPrice', {
+        model,
+        price: { input: 1, output: 10, cacheRead: 0.1, cacheWrite: 1.25 },
+      });
+      const priced = await t.call('usage.summary', { days: null });
+      expect(priced.total.estimatedCost).toBeGreaterThan(0);
+    }
     expect(items.map((i) => i.type)).toEqual(['user-message', 'bot-message']);
     expect(botText(items)).toBe('You said: hello there');
     const conversation = await t.call('conversations.get', { conversationId });

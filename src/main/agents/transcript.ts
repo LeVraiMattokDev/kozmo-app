@@ -41,6 +41,14 @@ function safeCount(value: number): number {
   return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.round(value)));
 }
 
+/** The model an agent says its usage belongs to (`_claude/model`, or a plain `model` key). */
+function reportedModel(meta: unknown): string | null {
+  if (typeof meta !== 'object' || meta === null) return null;
+  const record = meta as Record<string, unknown>;
+  const value = record['_claude/model'] ?? record['model'];
+  return typeof value === 'string' && value.length > 0 ? value.slice(0, 200) : null;
+}
+
 export interface TranscriptDeps {
   conversationId: string;
   /** The next free `seq` in the conversation. */
@@ -494,6 +502,13 @@ export class Transcript {
             costAmount: update.cost ? Math.max(0, update.cost.amount) : null,
             // Stored usage is read back through its schema: an agent's value must fit it.
             costCurrency: update.cost ? update.cost.currency.slice(0, 10) : null,
+            inputTokens: null,
+            outputTokens: null,
+            cacheReadTokens: null,
+            cacheWriteTokens: null,
+            providerId: null,
+            // Claude Code names the model its usage belongs to beside the update.
+            model: reportedModel(update._meta),
           },
         };
       case 'session_info_update': {

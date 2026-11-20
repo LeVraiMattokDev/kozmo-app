@@ -21,6 +21,7 @@ export interface Actions {
   openComputer: (tab?: ComputerTab) => void;
   toggleComputer: () => void;
   openConnections: () => void;
+  openUsage: () => void;
   openSettings: () => void;
   stop: () => void;
   startComputer: (computerId: string) => Promise<void>;
@@ -99,6 +100,7 @@ export function createActions(api: KozmoApi, store: KozmoStore): Actions {
       else ui().setPanelOpen(!panelOpen);
     },
     openConnections: () => ui().setView('connections'),
+    openUsage: () => ui().setView('usage'),
     openSettings: () => ui().setView('settings'),
     stop() {
       const s = store.getState();

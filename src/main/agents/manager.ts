@@ -130,7 +130,26 @@ const knownStopReasons = [
   'refusal',
   'cancelled',
 ] as const;
-const PromptResultSchema = z.looseObject({ stopReason: z.string() });
+const tokenCount = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(Number.MAX_SAFE_INTEGER)
+  .nullish()
+  .catch(null);
+const PromptResultSchema = z.looseObject({
+  stopReason: z.string(),
+  /** Tokens of the turn, when the agent reports them (an unstable part of the protocol). */
+  usage: z
+    .looseObject({
+      inputTokens: tokenCount,
+      outputTokens: tokenCount,
+      cachedReadTokens: tokenCount,
+      cachedWriteTokens: tokenCount,
+    })
+    .nullish()
+    .catch(null),
+});
 const NewSessionResultSchema = z.looseObject({ sessionId: z.string().min(1).max(500) });
 
 function checkResult<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
@@ -282,6 +301,37 @@ export class AgentManager {
     return { turn, item };
   }
 
+  /** Keeps what the turn spent, with the provider and model, for the usage summary. */
+  #recordTokens(
+    run: TurnRun,
+    bot: Bot,
+    tokens: {
+      inputTokens?: number | null | undefined;
+      outputTokens?: number | null | undefined;
+      cachedReadTokens?: number | null | undefined;
+      cachedWriteTokens?: number | null | undefined;
+    } | null,
+  ): void {
+    const before = run.turn.usage;
+    const manifest = this.#deps.providers.get(bot.providerId);
+    run.turn = {
+      ...run.turn,
+      usage: {
+        contextUsed: before?.contextUsed ?? null,
+        contextSize: before?.contextSize ?? null,
+        costAmount: before?.costAmount ?? null,
+        costCurrency: before?.costCurrency ?? null,
+        inputTokens: tokens?.inputTokens ?? null,
+        outputTokens: tokens?.outputTokens ?? null,
+        cacheReadTokens: tokens?.cachedReadTokens ?? null,
+        cacheWriteTokens: tokens?.cachedWriteTokens ?? null,
+        providerId: bot.providerId,
+        // What the agent named, else what the bot is set to use.
+        model: before?.model ?? bot.model ?? manifest.defaultModel ?? null,
+      },
+    };
+  }
+
   async #runTurn(live: LiveConversation, run: TurnRun, bot: Bot, text: string): Promise<void> {
     // `run` changes while this function awaits (cancel, shutdown); read it through a call.
     const over = (): boolean => run.finished;
@@ -346,6 +396,7 @@ export class AgentManager {
         this.#finish(live, run, 'failed', 'error', new KozmoError('AGENT_PROTOCOL').toUserError());
         return;
       }
+      this.#recordTokens(run, bot, result.data.usage ?? null);
       const reported = result.data.stopReason;
       const stop: StopReason = (knownStopReasons as readonly string[]).includes(reported)
         ? (reported as StopReason)
@@ -689,7 +740,20 @@ export class AgentManager {
     if (!run || run.finished) return; // Updates after the turn ended are not part of any turn.
     const effects = live.transcript.apply(notification.update);
     if (effects.usage) {
-      run.turn = { ...run.turn, usage: effects.usage };
+      // A later update keeps the model an earlier one named, and tokens already counted.
+      const before = run.turn.usage;
+      run.turn = {
+        ...run.turn,
+        usage: {
+          ...effects.usage,
+          model: effects.usage.model ?? before?.model ?? null,
+          providerId: before?.providerId ?? null,
+          inputTokens: before?.inputTokens ?? null,
+          outputTokens: before?.outputTokens ?? null,
+          cacheReadTokens: before?.cacheReadTokens ?? null,
+          cacheWriteTokens: before?.cacheWriteTokens ?? null,
+        },
+      };
     }
     if (effects.title) {
       const conversation = this.#deps.store.getConversation(live.conversationId);

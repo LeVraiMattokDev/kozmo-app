@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   FolderOpen,
   Keyboard,
   MessageSquare,
@@ -202,6 +203,13 @@ function buildCommands(
     icon: icon(Plug),
     keywords: 'sign in subscription api key provider',
     run: actions.openConnections,
+  });
+  action({
+    id: 'usage',
+    title: 'Usage',
+    icon: icon(BarChart3),
+    keywords: 'tokens cost price spend consumption',
+    run: actions.openUsage,
   });
   action({
     id: 'settings',

@@ -706,8 +706,73 @@ export const UsageSchema = z.object({
   contextSize: z.number().int().nonnegative().nullable(),
   costAmount: z.number().nonnegative().nullable(),
   costCurrency: z.string().max(10).nullable(),
+  /**
+   * Tokens this turn spent, when the agent reports them (not every agent does): fresh input,
+   * output, and input read from or written to the provider's cache.
+   */
+  inputTokens: z.number().int().nonnegative().nullable().default(null),
+  outputTokens: z.number().int().nonnegative().nullable().default(null),
+  cacheReadTokens: z.number().int().nonnegative().nullable().default(null),
+  cacheWriteTokens: z.number().int().nonnegative().nullable().default(null),
+  /** The provider and the model that answered, for pricing the turn later. */
+  providerId: z.string().max(200).nullable().default(null),
+  model: z.string().max(200).nullable().default(null),
 });
 export type Usage = z.infer<typeof UsageSchema>;
+
+/** What a model costs through its provider's API, in US dollars per million tokens. */
+export const PriceSchema = z.object({
+  input: z.number().nonnegative().max(100_000),
+  output: z.number().nonnegative().max(100_000),
+  cacheRead: z.number().nonnegative().max(100_000),
+  cacheWrite: z.number().nonnegative().max(100_000),
+});
+export type Price = z.infer<typeof PriceSchema>;
+
+/** A model's price as the interface shows it. */
+export const ModelPriceSchema = z.object({
+  /** The model id agents report, for example `claude-opus-5-5`. */
+  model: z.string().max(200),
+  price: PriceSchema.nullable(),
+  /** `built-in` prices ship with Kozmo (see `source`); `custom` ones were set by the person. */
+  origin: z.enum(['built-in', 'custom', 'unknown']),
+  /** Where a built-in price comes from and when it was read. */
+  source: z.string().max(300).nullable(),
+});
+export type ModelPrice = z.infer<typeof ModelPriceSchema>;
+
+export const TokenTotalsSchema = z.object({
+  inputTokens: z.number().nonnegative(),
+  outputTokens: z.number().nonnegative(),
+  cacheReadTokens: z.number().nonnegative(),
+  cacheWriteTokens: z.number().nonnegative(),
+  /** Turns counted, and how many of them reported no tokens at all. */
+  turns: z.number().int().nonnegative(),
+  unreportedTurns: z.number().int().nonnegative(),
+  /** What the tokens would have cost at API prices, over the turns whose model has a price. */
+  estimatedCost: z.number().nonnegative(),
+  /** Tokens of turns whose model has no known price (left out of `estimatedCost`). */
+  unpricedTokens: z.number().nonnegative(),
+});
+export type TokenTotals = z.infer<typeof TokenTotalsSchema>;
+
+/** Token use over a period, in total and broken down three ways. */
+export const UsageSummarySchema = z.object({
+  /** Start of the period (`null`: everything). */
+  since: TimestampSchema.nullable(),
+  total: TokenTotalsSchema,
+  byBot: z.array(TokenTotalsSchema.extend({ botId: IdSchema })),
+  byModel: z.array(
+    TokenTotalsSchema.extend({
+      providerId: z.string().nullable(),
+      model: z.string().nullable(),
+      priced: z.boolean(),
+    }),
+  ),
+  /** One entry per local day that has turns, oldest first. `day` is `YYYY-MM-DD`. */
+  byDay: z.array(TokenTotalsSchema.extend({ day: z.string() })),
+});
+export type UsageSummary = z.infer<typeof UsageSummarySchema>;
 
 export const TurnSchema = z.object({
   id: IdSchema,
@@ -913,6 +978,8 @@ export const SettingsSchema = z.object({
   keepComputersRunningOnQuit: z.boolean(),
   /** Explicit container engine endpoint; `null` lets Kozmo find one. */
   engineEndpoint: z.string().max(1000).nullable(),
+  /** API prices the person set, by model id; they win over the built-in ones. */
+  prices: z.record(z.string().min(1).max(200), PriceSchema),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -921,6 +988,7 @@ export const defaultSettings: Settings = {
   computerIdleStopMinutes: 30,
   keepComputersRunningOnQuit: false,
   engineEndpoint: null,
+  prices: {},
 };
 
 export const FirstRunStepStateSchema = z.enum(['pending', 'done', 'skipped']);

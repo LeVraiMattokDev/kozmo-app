@@ -44,6 +44,8 @@ import {
   ItemChangeSchema,
   ItemSchema,
   ModelInfoSchema,
+  ModelPriceSchema,
+  PriceSchema,
   ProviderInfoSchema,
   SettingsSchema,
   SharedFolderNameSchema,
@@ -51,6 +53,7 @@ import {
   SignInSessionSchema,
   TerminalSessionSchema,
   TurnSchema,
+  UsageSummarySchema,
   UserMessageItemSchema,
   WindowStateSchema,
 } from './model';
@@ -175,6 +178,24 @@ export const apiCalls = {
   'settings.get': call(Empty, SettingsSchema),
   /** Applies a partial update and returns the full settings. Emits `settings.changed`. */
   'settings.update': call(SettingsSchema.partial().strict(), SettingsSchema),
+
+  // --- Usage -----------------------------------------------------------------------------------
+
+  /**
+   * Tokens spent over the last `days` days (`null`: since the beginning), with what they would
+   * have cost at API prices. Only turns whose agent reported tokens can be counted.
+   */
+  'usage.summary': call(
+    z.object({ days: z.number().int().min(1).max(3660).nullable() }).strict(),
+    UsageSummarySchema,
+  ),
+  /** The price of every model seen in the usage, and of every model Kozmo has a price for. */
+  'usage.prices': call(Empty, z.array(ModelPriceSchema)),
+  /** Sets the person's own price for a model; `null` goes back to the built-in one. */
+  'usage.setPrice': call(
+    z.object({ model: z.string().trim().min(1).max(200), price: PriceSchema.nullable() }).strict(),
+    z.array(ModelPriceSchema),
+  ),
 
   // --- System dialogs --------------------------------------------------------------------------
 

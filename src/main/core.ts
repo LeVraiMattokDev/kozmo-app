@@ -19,6 +19,7 @@ import type {
   Conversation,
   FirstRunState,
   ModelInfo,
+  ModelPrice,
   WindowState,
 } from '../shared/model';
 import { ItemBatcher, realScheduler, type Scheduler } from './agents/batcher';
@@ -44,6 +45,7 @@ import { execHost } from './computers/process';
 import { ComputerRegistry, toPublicComputer } from './computers/registry';
 import { ProviderRegistry, autonomySetup, defaultAutonomy, signInSpec } from './providers';
 import { isSafeExternalUrl } from './security';
+import { listPrices, modelOf, normaliseModel, summarise } from './usage';
 import { Database } from './storage/database';
 import { Store } from './storage/store';
 
@@ -426,6 +428,16 @@ export class Core {
   }
 
   /** The container of a running sign-in (integration tests). */
+  #prices(): ModelPrice[] {
+    const seen = new Set<string>();
+    for (const row of this.#s.store.listUsage(null)) {
+      const model = modelOf(row.usage);
+      if (model && (row.usage?.inputTokens != null || row.usage?.outputTokens != null))
+        seen.add(model);
+    }
+    return listPrices([...seen], this.#s.store.getSettings().prices);
+  }
+
   signInContainerName(signInId: string): string | null {
     return this.#s.connections.signInContainerName(signInId);
   }
@@ -545,6 +557,23 @@ export class Core {
         return next;
       },
 
+      'usage.summary': ({ days }) => {
+        const since = days === null ? null : startOfDay(Date.now()) - (days - 1) * 86_400_000;
+        return summarise(this.#s.store.listUsage(since), this.#s.store.getSettings().prices, since);
+      },
+      'usage.prices': () => this.#prices(),
+      'usage.setPrice': ({ model, price }) => {
+        const settings = this.#s.store.getSettings();
+        const id = normaliseModel(model);
+        const prices = Object.fromEntries(
+          Object.entries(settings.prices).filter(([key]) => key !== id),
+        );
+        if (price !== null) prices[id] = price;
+        const next = { ...settings, prices };
+        this.#s.store.saveSettings(next);
+        events.emit('settings.changed', { settings: next });
+        return this.#prices();
+      },
       'system.copyText': async ({ text }) => {
         await platform.copyText(text);
         return null;
@@ -1065,4 +1094,11 @@ export class Core {
 
 function memoryPath(home: string): string {
   return `${home.replace(/\/$/, '')}/MEMORY.md`;
+}
+
+/** Midnight, local time, of the day `timestamp` falls in. */
+function startOfDay(timestamp: number): number {
+  const date = new Date(timestamp);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
 }
