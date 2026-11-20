@@ -24,7 +24,12 @@ const extra: Record<Shortcut['group'], { keys: string; label: string }[]> = {
   ],
   Computer: isMac
     ? []
-    : [{ keys: 'Ctrl+Shift+J', label: 'From the terminal: computer, search (K), team (B)' }],
+    : [
+        {
+          keys: 'Ctrl+Shift+J',
+          label: 'From the terminal: computer, search (K), team (B), message (L)',
+        },
+      ],
 };
 
 /** Every shortcut, from the same list the app uses. */
