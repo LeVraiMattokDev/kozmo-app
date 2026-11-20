@@ -382,6 +382,9 @@ function ComposerStatus({
     );
   } else if (turnState === 'cancelled' || turnState === 'failed') {
     content = <span className="text-fg-3">{stateLabel[turnState]}</span>;
+  } else if (turnState === 'completed') {
+    // Heard once by screen readers when a reply ends; nothing to show.
+    content = <span className="sr-only">Done</span>;
   }
   return (
     <span

@@ -189,4 +189,19 @@ describe('review fixes', () => {
     expect(await screen.findAllByText('No container engine found')).not.toHaveLength(0);
     expect(screen.queryByText('The container engine is not running')).toBeNull();
   });
+
+  it('announces once that a reply is done', async () => {
+    const { api, store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    const conversationId = store.getState().selectedConversationId ?? '';
+    await act(() => api.invoke('conversations.send', { conversationId, text: 'hello' }));
+    const status = document.querySelector(
+      `[data-conversation="${conversationId}"] [data-testid="turn-state"]`,
+    );
+    await waitFor(() => expect(status?.getAttribute('data-state')).toBe('completed'), {
+      timeout: 8000,
+    });
+    expect(status?.getAttribute('aria-live')).toBe('polite');
+    expect(status?.textContent).toBe('Done');
+  });
 });
