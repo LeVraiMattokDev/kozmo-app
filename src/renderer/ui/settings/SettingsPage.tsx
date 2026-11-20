@@ -29,7 +29,7 @@ export default function SettingsPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="Settings" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[680px] flex-col gap-10 px-6 pt-8 pb-16">
+        <div className="mx-auto flex max-w-[720px] flex-col gap-10 px-6 pt-8 pb-16">
           <Section title="Appearance">
             <Row label="Theme" description="Follow the system, or always use one.">
               <Segmented<Theme>

@@ -33,7 +33,7 @@ export default function ConnectionsPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="Connections" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[760px] flex-col gap-6 px-6 pt-6 pb-12">
+        <div className="mx-auto flex max-w-[720px] flex-col gap-6 px-6 pt-8 pb-16">
           <p className="max-w-[560px] text-sm text-fg-2">
             Your bots think with the AI subscriptions and accounts you already have. Connect each
             once; every bot that uses it gets access. Keys and tokens you paste stay in your system
