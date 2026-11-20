@@ -22,7 +22,7 @@ import {
   ConversationsMenu,
   useConversationCommands,
 } from './ConversationsMenu';
-import { Transcript } from './Transcript';
+import { BotIntro, Transcript } from './Transcript';
 
 /** How many conversation views stay mounted (hidden) for instant switching back. */
 const KEEP_MOUNTED = 6;
@@ -280,12 +280,7 @@ function NewConversationView({ botId }: { botId: string }) {
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-        <Avatar avatar={bot.avatar} size={80} />
-        <div className="text-xl font-semibold tracking-[-0.01em] text-fg">{bot.name}</div>
-        {bot.role ? <div className="-mt-2 text-sm text-fg-2">{bot.role}</div> : null}
-        <p className="max-w-[380px] text-sm text-fg-2">
-          {bot.name} works on its own computer. Ask for something and watch it happen there.
-        </p>
+        <BotIntro botId={botId} size={80} />
       </div>
       <Composer key={`new-${botId}`} botId={botId} conversationId={null} active />
     </>

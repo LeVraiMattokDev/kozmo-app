@@ -105,4 +105,21 @@ describe('review fixes', () => {
     );
     expect(useUi.getState().queues[conversationId] ?? []).toHaveLength(0);
   });
+
+  it('says where a bot works when a conversation is empty', async () => {
+    const { store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    const local = store
+      .getState()
+      .botOrder.find(
+        (id) =>
+          store.getState().computers[store.getState().bots[id]?.computerId ?? '']?.kind === 'local',
+      );
+    if (!local) throw new Error('The mock has no bot on this machine');
+    await act(() => store.getState().selectBot(local));
+    await act(() => store.getState().selectConversation(null));
+    const view = document.querySelector('[data-conversation="new"]');
+    expect(view?.textContent).toContain('works in a folder on this machine');
+    expect(view?.textContent).not.toContain('its own computer');
+  });
 });

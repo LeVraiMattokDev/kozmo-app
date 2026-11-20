@@ -360,17 +360,29 @@ function TranscriptSkeleton() {
 }
 
 function EmptyConversation({ botId }: { botId: string }) {
-  const bot = useKozmo((s) => s.bots[botId]);
-  if (!bot) return null;
   return (
     <div className="flex flex-col items-center gap-3 pt-[12vh] pb-8 text-center">
-      <Avatar avatar={bot.avatar} size={72} />
+      <BotIntro botId={botId} size={72} />
+    </div>
+  );
+}
+
+/** A bot's face, name, role and where it works, for a conversation with nothing in it yet. */
+export function BotIntro({ botId, size }: { botId: string; size: number }) {
+  const bot = useKozmo((s) => s.bots[botId]);
+  const local = useKozmo((s) => (bot ? s.computers[bot.computerId]?.kind === 'local' : false));
+  if (!bot) return null;
+  return (
+    <>
+      <Avatar avatar={bot.avatar} size={size} />
       <div className="text-xl font-semibold tracking-[-0.01em] text-fg">{bot.name}</div>
       {bot.role ? <div className="-mt-2 text-sm text-fg-2">{bot.role}</div> : null}
       <p className="max-w-[380px] text-sm text-fg-2">
-        {bot.name} works on its own computer. Ask for something and watch it happen there.
+        {local
+          ? `${bot.name} works in a folder on this machine. Ask for something and watch it happen there.`
+          : `${bot.name} works on its own computer. Ask for something and watch it happen there.`}
       </p>
-    </div>
+    </>
   );
 }
 
