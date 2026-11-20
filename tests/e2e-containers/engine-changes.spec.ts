@@ -53,11 +53,11 @@ test('the app notices an engine that comes up, goes away and comes back', async 
     await stopPodman(podman);
     podman = null;
     await expect(page.getByText('Podman stopped')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('The container engine is not running')).toBeVisible();
+    await expect(page.getByText('The container engine stopped', { exact: true })).toBeVisible();
     await shot(page, 'c42-engine-stopped');
     podman = startPodman();
     await expect(page.getByText('Podman is back')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('The container engine is not running')).toHaveCount(0);
+    await expect(page.getByText('The container engine stopped', { exact: true })).toHaveCount(0);
     await shot(page, 'c43-engine-back');
     await app.close();
   } finally {
