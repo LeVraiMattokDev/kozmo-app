@@ -1,9 +1,0 @@
-{
-  "name": "kozmo-research",
-  "private": true,
-  "type": "module",
-  "description": "Throwaway experiments behind docs/providers.md. Not shipped.",
-  "dependencies": {
-    "@agentclientprotocol/sdk": "2.8.0"
-  }
-}

@@ -7,4 +7,3 @@ test-results
 playwright-report
 package-lock.json
 *.md
-research
