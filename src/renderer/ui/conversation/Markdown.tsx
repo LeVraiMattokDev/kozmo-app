@@ -40,6 +40,9 @@ export const Markdown = memo(function Markdown({
   );
 });
 
+/** A long block in a message scrolls on its own, so what follows it stays within reach. */
+const CODE_MAX_HEIGHT = 560;
+
 const Block = memo(
   function Block({ token, streaming = false }: { token: Token; streaming?: boolean }) {
     return <>{renderBlock(token, streaming)}</>;
@@ -67,7 +70,9 @@ function renderBlock(token: Token, streaming: boolean): ReactNode {
     }
     case 'code': {
       const t = token as Tokens.Code;
-      return <CodeBlock code={t.text} info={t.lang} streaming={streaming} />;
+      return (
+        <CodeBlock code={t.text} info={t.lang} streaming={streaming} maxHeight={CODE_MAX_HEIGHT} />
+      );
     }
     case 'blockquote': {
       const t = token as Tokens.Blockquote;
@@ -237,6 +242,8 @@ export function CodeBlock({
       <pre
         className="code-kz selectable overflow-x-auto px-3 py-2.5"
         style={maxHeight ? { maxHeight, overflowY: 'auto' } : undefined}
+        // A block that may scroll can be scrolled from the keyboard.
+        tabIndex={maxHeight ? 0 : undefined}
       >
         <code>{lines ? <HighlightedLines lines={lines} /> : code}</code>
       </pre>
