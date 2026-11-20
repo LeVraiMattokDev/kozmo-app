@@ -215,7 +215,7 @@ export function terminalText(scope: Locator): Promise<string> {
 /** Opens the computer panel on a tab. */
 export async function openComputer(
   page: Page,
-  tab: 'Activity' | 'Terminal' | 'Files' | 'Shared',
+  tab: 'Activity' | 'Screen' | 'Terminal' | 'Files' | 'Shared',
 ): Promise<Locator> {
   // Whether the panel is open is the toggle's state. Never infer it from what is visible at
   // one instant: while a dialog or menu is open or closing, the rest of the app is hidden from

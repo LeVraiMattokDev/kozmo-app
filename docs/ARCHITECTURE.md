@@ -179,9 +179,25 @@ build/           icons (from build/icon.svg), packaging scripts and metadata
 packaging/       Arch PKGBUILD and the installers' smoke tests
 ```
 
+## The team: messages between bots, routines, the chief
+
+`src/main/team/`. Every bot's computer gets a `kozmo` command (`scripts/kozmo.mjs`, written into `~/.kozmo/bin` when the bot's agent is prepared; on the path in a container, through the agent's `PATH` on a local computer). It talks to a **bridge** (`scripts/bridge.mjs`), a process Kozmo runs in the computer with `Computer.spawn`: the command connects to the bridge's socket file (mode 0600) inside the computer, and the bridge exchanges JSON lines with the core over its own standard streams. No network port is opened and nothing outside the computer reaches the socket. The command sends its arguments; all logic is in `TeamService.command`, which knows the bot from the bridge the request came through.
+
+- **Messages between bots**: `kozmo ask <bot> <message>` starts a turn in the one conversation the two bots share (`Conversation.origin = { kind: 'bot', botId }`, owned by the bot that is asked) and returns the reply; `kozmo tell` does not wait. Messages carry an `author`, shown in the transcript, and the agent is told who wrote. A bot cannot ask a bot that is waiting for it, and a request is passed along three bots at most.
+- **Routines**: a prompt sent to a bot on a schedule (`RoutineSchedule`: a time of day on chosen week days, local time, or an interval of at least five minutes), each in its own conversation (`origin.kind === 'routine'`). A timer in the core looks for due routines every twenty seconds; a routine whose time passed while Kozmo was closed runs once at the next start. Routines only run while Kozmo is open. The person manages them in the bot's Routines tab (`routines.*`); a bot makes its own with `kozmo routine add`.
+- **The chief**: `Settings.chiefBotId`, set with `bots.setChief`. The chief may also create bots (`kozmo bot create`, at most 24 in a team) and give routines to any bot.
+
+## The screen of a computer
+
+`src/main/computers/desktop.ts`. A container computer can have a graphical desktop (Xfce, with Chromium) on a TigerVNC server that listens only on a socket file inside the computer (`-rfbunixpath`, `-rfbport -1`). The packages are installed in the computer the first time (they are not in the tools volume) and again after a reset. The interface draws the screen with noVNC over a channel that goes through the API (`computers.desktop.connect`, `desktop.data`, `computers.desktop.send`): the core runs a relay process in the computer that copies bytes between its standard streams and the socket. The person watches by default and takes the pointer and keyboard on request. Agents in container computers get `DISPLAY=:1`, so the windows of programs a bot starts show there. A computer whose screen is on is not stopped for being idle.
+
+## Usage
+
+Each turn keeps the tokens its agent reported in the prompt result (`Usage`: input, output, cache reads and writes), with the provider and the model that answered. `usage.summary` sums them per day, bot and model and prices them from `src/main/usage.ts` (built-in public API prices, each with its source and date, and the person's own in `Settings.prices`). A model without a price is counted in tokens and left out of the cost; replies whose agent reported no tokens are counted apart.
+
 ## Not in the first version
 
-Scheduled tasks, bot-to-bot delegation, a live browser view, computers on a remote server over SSH, a phone companion and auto-update. The `Computer` and provider interfaces are shaped so that these can be added without rewriting what exists.
+Computers on a remote server over SSH, a phone companion and auto-update. The `Computer` and provider interfaces are shaped so that these can be added without rewriting what exists.
 
 ## Status of this build
 

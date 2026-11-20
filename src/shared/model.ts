@@ -226,6 +226,21 @@ export const ComputerSchema = z.object({
 });
 export type Computer = z.infer<typeof ComputerSchema>;
 
+/**
+ * The graphical screen of a bot's computer.
+ * - `unavailable`: the bot works on this machine, which has the person's own screen;
+ * - `off`: not started; `installing`: the desktop is being put in the computer (first time);
+ * - `starting`, `running`; `failed`: `error` says why.
+ */
+export const DesktopStatusSchema = z.object({
+  computerId: IdSchema,
+  state: z.enum(['unavailable', 'off', 'installing', 'starting', 'running', 'failed']),
+  /** What is happening now, in plain words, while installing or starting. */
+  step: z.string().max(300).nullable(),
+  error: UserErrorSchema.nullable(),
+});
+export type DesktopStatus = z.infer<typeof DesktopStatusSchema>;
+
 export const ComputerStatsSchema = z.object({
   computerId: IdSchema,
   /** `null` when the kind of computer cannot measure it. */

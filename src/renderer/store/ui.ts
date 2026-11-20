@@ -7,7 +7,7 @@ import type { UserError } from '../../shared/errors';
 import { isBoolean, isNumber, isRecordOf, isString, readPref, writePref } from '../lib/persist';
 
 export type MainView = 'chat' | 'connections' | 'usage' | 'settings';
-export type ComputerTab = 'activity' | 'terminal' | 'files' | 'shared';
+export type ComputerTab = 'activity' | 'screen' | 'terminal' | 'files' | 'shared';
 export type EditorTab = 'profile' | 'agent' | 'routines' | 'memory' | 'danger';
 
 export type EditorState =

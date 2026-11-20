@@ -11,6 +11,7 @@ import {
   Power,
   RotateCcw,
   RotateCw,
+  MonitorPlay,
   SquareTerminal,
   X,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import { Preparation } from './Preparation';
 import { SharedFolders } from './SharedFolders';
 
 const TerminalTab = lazy(() => import('./TerminalTab'));
+const ScreenTab = lazy(() => import('./ScreenTab'));
 
 const stateCopy: Record<Computer['state'], { label: string; tone: Tone }> = {
   missing: { label: 'Not created yet', tone: 'neutral' },
@@ -86,6 +88,9 @@ export default function ComputerPanel({ botId, visible }: { botId: string; visib
           <TabTrigger value="activity" icon={<ActivityIcon size={14} aria-hidden />}>
             Activity
           </TabTrigger>
+          <TabTrigger value="screen" icon={<MonitorPlay size={14} aria-hidden />}>
+            Screen
+          </TabTrigger>
           <TabTrigger value="terminal" icon={<SquareTerminal size={14} aria-hidden />}>
             Terminal
           </TabTrigger>
@@ -100,6 +105,24 @@ export default function ComputerPanel({ botId, visible }: { botId: string; visib
         </Tabs.List>
         <Tabs.Content value="activity" className="min-h-0 flex-1 focus-visible:outline-none">
           {visible && activeTab === 'activity' ? <ActivityFeed botId={botId} /> : null}
+        </Tabs.Content>
+        <Tabs.Content value="screen" className="min-h-0 flex-1 focus-visible:outline-none">
+          {activeTab === 'screen' ? (
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center text-fg-3">
+                  <Spinner />
+                </div>
+              }
+            >
+              <ScreenTab
+                key={computer.id}
+                computer={computer}
+                botName={bot.name}
+                active={visible}
+              />
+            </Suspense>
+          ) : null}
         </Tabs.Content>
         <Tabs.Content
           value="terminal"

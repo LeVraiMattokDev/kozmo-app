@@ -48,6 +48,7 @@ import {
   type SignInSession,
   type ThoughtItem,
   type ToolCallItem,
+  type DesktopStatus,
   type ModelPrice,
   type Price,
   type Routine,
@@ -275,6 +276,7 @@ const mockBuiltInPrices: Readonly<Record<string, Price>> = {
 
 export class MockBackend {
   readonly routines = new Map<string, Routine>();
+  readonly desktops = new Map<string, DesktopStatus>();
   prices: Record<string, Price> = { ...mockBuiltInPrices };
   readonly customPrices = new Set<string>();
   readonly listeners = new Set<(name: string, payload: unknown) => void>();
@@ -2127,6 +2129,39 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       m.emit('settings.changed', { settings: next });
       return next;
     },
+    'computers.desktop.status': ({ computerId }) =>
+      m.desktops.get(computerId) ?? {
+        computerId,
+        state: m.computers.get(computerId)?.kind === 'local' ? 'unavailable' : 'off',
+        step: null,
+        error: null,
+      },
+    'computers.desktop.start': ({ computerId }) => {
+      const set = (state: DesktopStatus['state'], step: string | null): DesktopStatus => {
+        const status: DesktopStatus = { computerId, state, step, error: null };
+        m.desktops.set(computerId, status);
+        m.emit('desktop.changed', { status });
+        return status;
+      };
+      later(1500, () => set('starting', 'Starting the desktop'));
+      later(2500, () => set('running', null));
+      return set(
+        'installing',
+        'Installing the desktop and a browser (a few minutes, about 700 MB)',
+      );
+    },
+    'computers.desktop.stop': ({ computerId }) => {
+      const status: DesktopStatus = { computerId, state: 'off', step: null, error: null };
+      m.desktops.set(computerId, status);
+      m.emit('desktop.changed', { status });
+      return status;
+    },
+    // The simulated core has no screen to show: the picture is reported lost.
+    'computers.desktop.connect': () => {
+      throw new KozmoError('NOT_AVAILABLE_YET', 'The simulated core has no screen to show.');
+    },
+    'computers.desktop.send': () => null,
+    'computers.desktop.disconnect': () => null,
     'bots.setChief': ({ botId }) => {
       m.settings = { ...m.settings, chiefBotId: botId };
       m.emit('settings.changed', { settings: m.settings });

@@ -45,6 +45,7 @@ import { execHost } from './computers/process';
 import { ComputerRegistry, toPublicComputer } from './computers/registry';
 import { ProviderRegistry, autonomySetup, defaultAutonomy, signInSpec } from './providers';
 import { isSafeExternalUrl } from './security';
+import { DESKTOP_DISPLAY, DesktopService } from './computers/desktop';
 import { TeamService } from './team/service';
 import { listPrices, modelOf, normaliseModel, summarise } from './usage';
 import { Database } from './storage/database';
@@ -135,6 +136,7 @@ interface Services {
   names: EngineNames;
   tools: ToolsVolume;
   team: TeamService;
+  desktops: DesktopService;
 }
 
 /** Finds an executable on this machine's PATH, the way a shell would. */
@@ -314,9 +316,14 @@ export class Core {
         const preparation = await connections.prepareAgent(bot, computer);
         // The `kozmo` command and its bridge, for reaching the team from the computer.
         const teamEnv = await team.prepare(bot, computer);
-        return { ...preparation, env: { ...teamEnv, ...preparation.env } };
+        // Programs with a window that the bot starts show on its computer's screen.
+        const display = computer.kind === 'container' ? { DISPLAY: DESKTOP_DISPLAY } : {};
+        return { ...preparation, env: { ...display, ...teamEnv, ...preparation.env } };
       },
-      teamBrief: (bot) => team.brief(bot),
+      teamBrief: (bot, computer) =>
+        computer.kind === 'container'
+          ? `${team.brief(bot)}\nYour computer has a graphical screen (display ${DESKTOP_DISPLAY}) that the person can turn on, watch and use. Programs with a window, such as \`chromium\`, show there once it is on; if a program cannot open the display, ask the person to turn the screen on.`
+          : team.brief(bot),
       onTurnFinished: (turn) => team.turnFinished(turn),
       onTurnSucceeded: (bot, computer) => {
         connections.markVerified(bot.providerId);
@@ -369,7 +376,25 @@ export class Core {
       this.#options.idleSweepMs ?? 60_000,
     );
     this.#idleTimer.unref();
-    return { store, computers: registry, agents, batcher, engine, connections, names, tools, team };
+    const desktops = new DesktopService({
+      events,
+      computer: (computerId) => registry.get(computerId),
+      node: '/opt/kozmo/bin/node',
+      newId: randomUUID,
+      log,
+    });
+    return {
+      store,
+      computers: registry,
+      agents,
+      batcher,
+      engine,
+      connections,
+      names,
+      tools,
+      team,
+      desktops,
+    };
   }
 
   /**
@@ -402,7 +427,11 @@ export class Core {
     const minutes = services.store.getSettings().computerIdleStopMinutes;
     if (minutes === null) return;
     const limit = now - minutes * 60_000;
-    const busyComputers = new Set([...this.#terminals.values()].map((t) => t.computerId));
+    // A computer with a terminal open or its screen on is in use.
+    const busyComputers = new Set([
+      ...[...this.#terminals.values()].map((t) => t.computerId),
+      ...services.desktops.activeComputers(),
+    ]);
     for (const record of services.store.listComputers()) {
       if (record.kind !== 'container' || record.state !== 'running' || busyComputers.has(record.id))
         continue;
@@ -446,6 +475,7 @@ export class Core {
     for (const { terminal } of this.#terminals.values()) terminal.close();
     this.#terminals.clear();
     services.team.stop();
+    services.desktops.shutdown();
     await services.connections.shutdown();
     await services.agents.shutdown();
     // A preparation in progress ends now rather than holding the quit (and running on after it).
@@ -848,6 +878,7 @@ export class Core {
             `Deleted bot ${botId} while its engine was missing: ${describeError(error)}`,
           );
         }
+        this.#s.desktops.forget(bot.computerId);
         computers.forget(bot.computerId);
         store.transaction(() => {
           store.deleteBot(botId);
@@ -998,6 +1029,7 @@ export class Core {
       'computers.stop': async ({ computerId }) => {
         const record = this.#s.computers.record(computerId);
         await this.#s.agents.closeBot(record.botId);
+        this.#s.desktops.stop(computerId);
         await this.#s.computers.get(computerId).stop();
         return toPublicComputer(this.#s.computers.record(computerId));
       },
@@ -1005,6 +1037,7 @@ export class Core {
         const record = this.#s.computers.record(computerId);
         await this.#s.agents.closeBot(record.botId);
         this.#closeTerminalsOf(computerId);
+        this.#s.desktops.forget(computerId);
         if (record.kind === 'local') {
           await this.#s.computers.get(computerId).stop();
           return toPublicComputer(this.#s.computers.record(computerId));
@@ -1018,6 +1051,7 @@ export class Core {
         const record = this.#s.computers.record(computerId);
         await this.#s.agents.closeBot(record.botId);
         this.#closeTerminalsOf(computerId);
+        this.#s.desktops.forget(computerId);
         await this.#s.computers.get(computerId).destroy({ eraseHome: true });
         this.#s.computers.forget(computerId);
         for (const conversation of this.#s.store.listConversations(record.botId, true)) {
@@ -1136,6 +1170,21 @@ export class Core {
         if (target === null) return { saved: false };
         await computer.files.download(p, target);
         return { saved: true };
+      },
+      'computers.desktop.status': ({ computerId }) => this.#s.desktops.status(computerId),
+      'computers.desktop.start': ({ computerId }) => {
+        this.#s.computers.record(computerId);
+        return this.#s.desktops.start(computerId);
+      },
+      'computers.desktop.stop': ({ computerId }) => this.#s.desktops.stop(computerId),
+      'computers.desktop.connect': ({ computerId }) => this.#s.desktops.connect(computerId),
+      'computers.desktop.send': ({ connectionId, data }) => {
+        this.#s.desktops.send(connectionId, data);
+        return null;
+      },
+      'computers.desktop.disconnect': ({ connectionId }) => {
+        this.#s.desktops.disconnect(connectionId);
+        return null;
       },
       'computers.openTerminal': async ({ computerId, cols, rows }) => {
         const computer = this.#s.computers.get(computerId);

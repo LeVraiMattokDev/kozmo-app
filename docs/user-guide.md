@@ -28,6 +28,16 @@ Create a bot with the **+** next to Team. Give it a name, a role and instruction
 - Each bot keeps a memory file, `MEMORY.md`, on its computer. It reads and updates it; you can edit it in the bot's settings (Memory).
 - Archive a bot to hide it and stop its computer; undo from the notice, or restore it from Settings. Deleting a bot deletes its conversations and its computer; tick "Also erase its files" to delete its home too.
 
+## The team
+
+- **Bots talk to each other.** Every bot has a `kozmo` command on its computer. `kozmo ask Linus "is the build green?"` asks another bot and brings its answer back. You do not type it yourself: ask a bot to check with a teammate and it does. Each pair of bots has one conversation, which you find under the bot that was asked, with every message signed.
+- **Chief of the team.** In a bot's menu, **Make chief of the team** puts a crown next to its name. The chief can add bots to the team and hand work and routines to any bot; ask it for something and it decides who does what.
+- **Routines.** In a bot's menu, **Routines** lists the work it does by itself: a prompt, and when it runs (a time of day on the days you choose, or every so many minutes or hours). Run one now, pause it or delete it there. You can also just ask the bot ("every weekday at nine, check the alerts and tell me what matters") and it sets the routine up. Routines run while Kozmo is open; one whose time passed while it was closed runs when you open it again.
+
+## Usage
+
+**Usage**, at the bottom of the team, shows the tokens your bots spent per day, per bot and per model, and what they would have cost through each provider's API. With a subscription you are not billed that amount: it is an estimate of the same work at API prices. Prices come with the app for the models whose price could be checked; correct or add one under **API prices**. Not every agent reports its tokens: replies without a count are listed apart.
+
 ## Computers
 
 Open a bot's computer with the screen icon at the top right (Ctrl+J, Cmd+J on macOS).
@@ -40,6 +50,10 @@ Open a bot's computer with the screen icon at the top right (Ctrl+J, Cmd+J on ma
 Controls: **Stop** and **Start**; **Reset** rebuilds the computer and keeps its home (files, memory and settings stay; programs installed elsewhere go); **Erase** deletes everything on it and starts again empty. A computer stops by itself after the idle time set in Settings.
 
 Paths are always shown as the bot sees them: `/root/…` in its own computer, `/…` for a bot on this machine (its folder is `/`).
+
+### The screen
+
+A bot with its own computer has a **Screen** tab: a desktop with a browser inside the computer. Turn it on (the first time installs it in the computer: a few minutes, about 700 MB), then watch what the bot does there. **Take control** gives you the pointer and the keyboard, for example to sign in to a site for the bot; click it again to give them back. **Full window** shows the screen large. The screen is not reachable from outside the computer.
 
 ## Connecting providers
 

@@ -33,6 +33,7 @@ import {
   ConnectionSchema,
   ConversationSchema,
   ConversationTitleSchema,
+  DesktopStatusSchema,
   EngineStatusSchema,
   FileContentSchema,
   FileEntrySchema,
@@ -83,6 +84,8 @@ export const apiLimits = {
   maxItemsPage: 1000,
   /** Largest terminal input in one call. */
   maxTerminalInput: 64 * 1024,
+  /** Largest piece of screen input in one call, in base64 characters. */
+  maxDesktopInput: 1024 * 1024,
 } as const;
 
 /** How a new bot gets its computer. */
@@ -552,6 +555,28 @@ export const apiCalls = {
    * dialog; returns whether something was saved.
    */
   'computers.files.download': call(ComputerFileRef, z.object({ saved: z.boolean() })),
+  /** The state of the computer's graphical screen. */
+  'computers.desktop.status': call(ComputerRef, DesktopStatusSchema),
+  /**
+   * Turns the screen on: a desktop and a browser in the computer, which the person can watch
+   * and control and where the bot's programs with windows show. Returns at once; installing
+   * (the first time) and starting are reported as `desktop.changed`.
+   */
+  'computers.desktop.start': call(ComputerRef, DesktopStatusSchema),
+  /** Turns the screen off. The programs on it end. */
+  'computers.desktop.stop': call(ComputerRef, DesktopStatusSchema),
+  /**
+   * Opens a connection to a running screen. What it shows arrives as `desktop.data` (the RFB
+   * protocol's bytes, in base64, in order); it ends with `desktop.closed`.
+   */
+  'computers.desktop.connect': call(ComputerRef, z.object({ connectionId: IdSchema })),
+  /** Keys and pointer of the person, as the RFB protocol's bytes in base64. */
+  'computers.desktop.send': call(
+    z.object({ connectionId: IdSchema, data: z.string().max(apiLimits.maxDesktopInput) }).strict(),
+    Void,
+  ),
+  'computers.desktop.disconnect': call(z.object({ connectionId: IdSchema }).strict(), Void),
+
   /**
    * Opens an interactive terminal on the computer, starting it when needed. Output arrives as
    * `terminal.data` in order; the end arrives once as `terminal.exit`.
@@ -606,6 +631,9 @@ export const apiEvents = {
   /** A bot was created or changed. */
   'bot.changed': z.object({ bot: BotSchema }),
   'bot.removed': z.object({ botId: IdSchema }),
+  'desktop.changed': z.object({ status: DesktopStatusSchema }),
+  'desktop.data': z.object({ connectionId: IdSchema, data: z.string() }),
+  'desktop.closed': z.object({ connectionId: IdSchema }),
   'routine.changed': z.object({ routine: RoutineSchema }),
   'routine.removed': z.object({ routineId: IdSchema }),
   /** A bot started working, started waiting for the person, or became idle. */
