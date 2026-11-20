@@ -64,13 +64,13 @@
   --accent-text: #1f4bd8;
   --accent-soft: rgb(43 89 238 / 0.1);
   --focus: #2b59ee;
-  --danger: #c62f2f;
+  --danger: #b52626;
   --danger-solid: #d63a3a;
   --danger-soft: rgb(214 58 58 / 0.1);
   --warning: #8a4f00;
   --warning-solid: #e59a16;
   --warning-soft: rgb(229 154 22 / 0.14);
-  --success: #17794b;
+  --success: #146c43;
   --success-solid: #22a565;
   --success-soft: rgb(34 165 101 / 0.12);
   --scrim: rgb(16 18 24 / 0.32);
@@ -83,7 +83,7 @@
   --diff-del-strong: #c62f2f;
 
   /* Syntax */
-  --syn-comment: #737683;
+  --syn-comment: #6a6d7a;
   --syn-keyword: #a1259f;
   --syn-string: #17794b;
   --syn-number: #b0510c;
