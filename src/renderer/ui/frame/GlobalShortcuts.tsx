@@ -91,7 +91,11 @@ export function GlobalShortcuts() {
       if (event.defaultPrevented || event.repeat) return;
       // Mod+1…9: bots by position.
       const mod = isMac ? event.metaKey : event.ctrlKey;
+      // Dialogs own the keyboard, except for the palette toggle.
+      const modalOpen = (): boolean =>
+        document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"]') !== null;
       if (mod && !event.shiftKey && !event.altKey && /^Digit[1-9]$/.test(event.code)) {
+        if (modalOpen()) return;
         event.preventDefault();
         flushSync(() => actions.selectBotAt(Number(event.code.slice(5)) - 1));
         return;
@@ -110,11 +114,7 @@ export function GlobalShortcuts() {
       for (const shortcut of shortcuts) {
         if (shortcut.id === 'bot1') continue;
         if (!matchesCombo(event, shortcut.combo)) continue;
-        // Dialogs own the keyboard, except for the palette toggle.
-        const modalOpen = document.querySelector(
-          '[role="dialog"][data-state="open"], [role="alertdialog"]',
-        );
-        if (modalOpen && shortcut.id !== 'palette') return;
+        if (shortcut.id !== 'palette' && modalOpen()) return;
         // Render the result within this input event, so it is on screen at the next frame.
         const result = { handled: false };
         flushSync(() => {
