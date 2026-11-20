@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { KozmoApi } from '../../../src/shared/api';
 import type { Item } from '../../../src/shared/model';
 import {
   applyItemChanges,
@@ -159,3 +160,39 @@ async function waitFor(check: () => boolean, timeoutMs = 8000): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+describe('loading earlier items', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('applies an earlier page at the start of a frame, not whenever it arrives', async () => {
+    const { api } = createMockApi({ chunkDelayMs: 1 });
+    const page = { items: [message('e', 0, 'early')], hasMore: false };
+    const wrapped: KozmoApi = {
+      on: (name, listener) => api.on(name, listener),
+      invoke: ((name, input) =>
+        name === 'conversations.items'
+          ? Promise.resolve(page)
+          : api.invoke(name, input)) as KozmoApi['invoke'],
+    };
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    const store = createKozmoStore(wrapped);
+    store.setState({
+      transcripts: {
+        c: { ...empty, itemIds: ['b'], items: { b: message('b', 1, 'b') }, hasMore: true },
+      },
+    });
+    const loading = store.getState().loadEarlier('c');
+    // The page has arrived; it waits for the next frame instead of rendering mid-frame.
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    expect(store.getState().transcripts['c']?.itemIds).toEqual(['b']);
+    frames[0]?.(performance.now());
+    await loading;
+    expect(store.getState().transcripts['c']?.itemIds).toEqual(['e', 'b']);
+  });
+});

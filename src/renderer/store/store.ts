@@ -47,6 +47,25 @@ import {
 
 /** How many items are loaded when a conversation opens, and per "load earlier". */
 export const TRANSCRIPT_PAGE = 200;
+/**
+ * Resolves right after the next frame has been produced, so work started then has a whole frame
+ * to itself instead of landing just before a frame's deadline. Store updates render React
+ * synchronously (external stores cannot be deferred), so a page of items applied at an arbitrary
+ * moment while the person scrolls can make that frame late. Resolves at once where no frames
+ * come (a hidden window, or no rendering at all).
+ */
+export function afterNextFrame(): Promise<void> {
+  if (
+    typeof requestAnimationFrame !== 'function' ||
+    typeof document === 'undefined' ||
+    document.visibilityState === 'hidden'
+  )
+    return Promise.resolve();
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+  });
+}
+
 /** Loaded transcripts kept in memory besides the ones in use. */
 const TRANSCRIPT_CACHE = 10;
 
@@ -801,6 +820,8 @@ export function createKozmoStore(api: KozmoApi): KozmoStore {
             beforeSeq: first.seq,
             limit: TRANSCRIPT_PAGE,
           });
+          // Earlier pages arrive while the person scrolls: apply them at the start of a frame.
+          await afterNextFrame();
           set((s) => {
             const current = s.transcripts[conversationId];
             if (!current) return {};
