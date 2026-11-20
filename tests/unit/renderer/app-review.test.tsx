@@ -175,10 +175,10 @@ describe('review fixes', () => {
     await act(() => api.invoke('conversations.send', { conversationId, text: 'crash now' }));
     const retry = await screen.findByRole('button', { name: 'Send again' }, { timeout: 8000 });
     const invoke = api.invoke.bind(api);
-    api.invoke = ((name: string, input: unknown) =>
+    api.invoke = (name: string, input: unknown) =>
       name === 'conversations.send'
         ? Promise.reject(new Error('offline'))
-        : invoke(name as never, input as never)) as typeof api.invoke;
+        : invoke(name as never, input as never);
     fireEvent.click(retry);
     await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
   });
