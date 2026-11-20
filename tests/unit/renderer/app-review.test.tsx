@@ -43,4 +43,34 @@ describe('review fixes', () => {
     store.getState().dispose();
   });
 
+  it('gives back the first message of a new conversation when sending it fails', async () => {
+    const { api, store } = await renderApp();
+    await screen.findByText(/Two of them raised prices this month/);
+    await act(() => store.getState().selectConversation(null));
+    const invoke = api.invoke.bind(api);
+    let fail = true;
+    api.invoke = ((name: string, input: unknown) =>
+      name === 'conversations.send' && fail
+        ? Promise.reject(new Error('offline'))
+        : invoke(name as never, input as never)) as typeof api.invoke;
+    const input = document.querySelector<HTMLTextAreaElement>(
+      '[data-conversation="new"] [data-testid="composer-input"]',
+    );
+    if (!input) throw new Error('No composer');
+    fireEvent.change(input, { target: { value: 'please keep me' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
+    expect(input.isConnected).toBe(true);
+    expect(input.value).toBe('please keep me');
+    // Sending again uses the conversation the first attempt made.
+    const botId = store.getState().selectedBotId ?? '';
+    const count = (await invoke('conversations.list', { botId, includeArchived: false })).length;
+    fail = false;
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(store.getState().selectedConversationId).not.toBeNull());
+    expect((await invoke('conversations.list', { botId, includeArchived: false })).length).toBe(
+      count,
+    );
+  });
+
 });

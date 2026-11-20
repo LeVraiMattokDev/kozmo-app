@@ -66,6 +66,7 @@ export function Composer({
   const [text, setText] = useState(() => getDraft(draftKey));
   const [sending, setSending] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const createdRef = useRef<string | null>(null);
   const toastError = useUi((s) => s.toastError);
   const enqueue = useUi((s) => s.enqueue);
 
@@ -114,21 +115,33 @@ export function Composer({
       return;
     }
     setSending(true);
+    // The box empties at once, so what the person types while it sends is theirs to keep; a
+    // message that could not be sent comes back.
+    clear();
     try {
       let target = conversationId;
       if (target === null) {
-        const conversation = await api.invoke('conversations.create', { botId, title: null });
-        target = conversation.id;
-        setDraft(draftKey, '');
-        await store.getState().selectConversation(conversation.id);
+        // A conversation made by an earlier attempt that failed to send is used again.
+        const made = createdRef.current;
+        target =
+          made && store.getState().conversations[made]
+            ? made
+            : (await api.invoke('conversations.create', { botId, title: null })).id;
+        createdRef.current = target;
+        await api.invoke('conversations.send', { conversationId: target, text: message });
+        createdRef.current = null;
+        await store.getState().selectConversation(target);
+      } else {
+        await api.invoke('conversations.send', { conversationId: target, text: message });
       }
-      await api.invoke('conversations.send', { conversationId: target, text: message });
-      clear();
     } catch (error) {
       if (error instanceof KozmoError && error.code === 'TURN_IN_PROGRESS' && conversationId) {
         enqueue(conversationId, message);
-        clear();
       } else {
+        const current = inputRef.current?.value ?? '';
+        const restored = current.trim() ? `${message}\n${current}` : message;
+        setText(restored);
+        setDraft(draftKey, restored);
         toastError(asUserError(error));
       }
     } finally {
