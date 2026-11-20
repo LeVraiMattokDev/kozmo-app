@@ -109,13 +109,19 @@ export function DiffStat({ added, removed }: { added: number; removed: number })
   );
 }
 
+/** The lines of a text, where a final newline ends the last line rather than starting one. */
+function lines(text: string): string[] {
+  if (text === '') return [];
+  return (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
+}
+
 /** Lines added and removed, counted cheaply on the main thread for the collapsed row. */
 export function quickDiffStat(diffs: readonly Diff[]): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
   for (const diff of diffs) {
-    const oldLines = diff.oldText === null ? [] : diff.oldText.split('\n');
-    const newLines = diff.newText.split('\n');
+    const oldLines = diff.oldText === null ? [] : lines(diff.oldText);
+    const newLines = lines(diff.newText);
     const before = new Map<string, number>();
     for (const line of oldLines) before.set(line, (before.get(line) ?? 0) + 1);
     for (const line of newLines) {
