@@ -1,0 +1,239 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Allow Chromium's sandbox (Ubuntu restricts user namespaces)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - name: End-to-end tests (Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:e2e
+      - name: End-to-end tests
+        if: runner.os != 'Linux'
+        run: npm run test:e2e
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ matrix.os }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  arch:
+    name: Check (Arch Linux)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 40
+    steps:
+      - name: Install system packages
+        run: |
+          pacman -Syu --noconfirm --needed nodejs npm git xorg-server-xvfb xorg-xauth \
+            gtk3 nss alsa-lib libxss libxtst libxkbcommon libdrm mesa at-spi2-core libsecret
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: End-to-end tests (virtual display; root cannot use Chromium's sandbox)
+        run: xvfb-run -a npm run test:e2e
+        env:
+          KOZMO_E2E_NO_SANDBOX: '1'
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-arch
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  containers:
+    name: Container computers (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Container tests (no account needed)
+        run: npm run test:containers
+        env:
+          KOZMO_TEST_ENGINE: docker
+
+  # Installers for every platform on its native runner, each installed and launched for real
+  # where that can be done headlessly. Unsigned: signing happens only in release.yml.
+  package-linux:
+    name: Package (Linux x64 and arm64)
+    needs: [check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install packaging tools (rpm, pacman)
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools zstd
+      - run: npm ci
+      - name: Icons are up to date with build/icon.svg
+        run: npm run icons -- --check
+      - run: npm run package -- --linux --x64 --arm64
+      - name: Install and launch in Debian, Ubuntu 24.04 and 26.04, Fedora and Arch containers
+        run: packaging/smoke/run-in-containers.sh release
+      - name: Install and launch the deb on this runner (Ubuntu 24.04 restricts user namespaces with AppArmor)
+        run: sudo packaging/smoke/linux.sh release/kozmo_*_amd64.deb "$RUNNER_TEMP/smoke-runner"
+      - name: Upload smoke test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-linux-x64
+          path: |
+            release/smoke/
+            ${{ runner.temp }}/smoke-runner/
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kozmo-linux
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.rpm
+            release/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 14
+
+  # Native arm64 runners are free for public repositories; a private one sets the repository
+  # variable KOZMO_ARM64_RUNNERS to "true" once its plan includes them.
+  smoke-linux-arm64:
+    name: Smoke test (Linux arm64)
+    needs: [package-linux]
+    if: ${{ !github.event.repository.private || vars.KOZMO_ARM64_RUNNERS == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kozmo-linux
+          path: release
+      - name: Install and launch in Debian, Ubuntu 24.04 and 26.04 and Fedora containers
+        run: packaging/smoke/run-in-containers.sh release
+      - name: Install and launch the deb on this runner
+        run: sudo packaging/smoke/linux.sh release/kozmo_*_arm64.deb "$RUNNER_TEMP/smoke-runner"
+      - name: Upload smoke test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-linux-arm64
+          path: |
+            release/smoke/
+            ${{ runner.temp }}/smoke-runner/
+          retention-days: 7
+
+  package-windows:
+    name: Package (Windows x64 and arm64)
+    needs: [check]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # One architecture per run, so each gets its own installer.
+      - run: npm run package -- --win --x64
+      - run: npm run package -- --win --arm64
+      - name: Install, launch and uninstall (x64)
+        shell: pwsh
+        run: ./packaging/smoke/windows.ps1 -Installer (Get-Item release/Kozmo-Setup-*-x64.exe).FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kozmo-windows
+          path: |
+            release/*.exe
+            release/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  smoke-windows-arm64:
+    name: Smoke test (Windows arm64)
+    needs: [package-windows]
+    if: ${{ !github.event.repository.private || vars.KOZMO_ARM64_RUNNERS == 'true' }}
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kozmo-windows
+          path: release
+      - name: Install, launch and uninstall (arm64)
+        shell: pwsh
+        run: ./packaging/smoke/windows.ps1 -Installer (Get-Item release/Kozmo-Setup-*-arm64.exe).FullName
+
+  package-macos:
+    name: Package (macOS x64 and arm64)
+    needs: [check]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run package -- --mac
+      - name: Open, launch and remove (arm64, this runner's architecture)
+        run: packaging/smoke/macos.sh release/Kozmo-*-mac-arm64.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kozmo-macos
+          path: |
+            release/*.dmg
+            release/*-mac-*.zip
+          if-no-files-found: error
+          retention-days: 14
