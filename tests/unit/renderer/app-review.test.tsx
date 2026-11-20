@@ -59,10 +59,10 @@ describe('review fixes', () => {
     await act(() => store.getState().selectConversation(null));
     const invoke = api.invoke.bind(api);
     let fail = true;
-    api.invoke = ((name: string, input: unknown) =>
+    api.invoke = (name: string, input: unknown) =>
       name === 'conversations.send' && fail
         ? Promise.reject(new Error('offline'))
-        : invoke(name as never, input as never)) as typeof api.invoke;
+        : invoke(name as never, input as never);
     const input = document.querySelector<HTMLTextAreaElement>(
       '[data-conversation="new"] [data-testid="composer-input"]',
     );
