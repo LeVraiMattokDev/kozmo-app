@@ -240,16 +240,27 @@ class Controller<R extends VirtualRow> {
   }
 
   stickToBottom(): void {
-    if (this.scroller) this.scroller.scrollTop = FAR;
+    if (!this.scroller) return;
+    this.scroller.scrollTop = FAR;
+    // Recorded now: the scroll event comes later, and must not read as the person scrolling down.
+    this.scrollTop = this.scroller.scrollTop;
   }
 
   onScroll = (): void => {
     const scroller = this.scroller;
     if (!scroller) return;
+    const previous = this.scrollTop;
     this.scrollTop = scroller.scrollTop;
     const max = Math.max(0, this.contentHeight - this.viewport);
-    if (this.scrollTop >= max - BOTTOM_SLACK) this.setPinned(true);
-    else if (this.pinned && this.scrollTop < max - BOTTOM_SLACK * 3) {
+    if (!this.pinned) {
+      // Following starts again only when the person comes back down to the end: a small
+      // scroll up near the bottom must not snap back on the next streamed word.
+      if (
+        this.scrollTop >= max - 1 ||
+        (this.scrollTop > previous && this.scrollTop >= max - BOTTOM_SLACK)
+      )
+        this.setPinned(true);
+    } else if (this.pinned && this.scrollTop < max - BOTTOM_SLACK * 3) {
       // Content that just got shorter (an answered approval folding up) clamps scrollTop before
       // its new height is measured. Only a person scrolling away unpins, so check the live
       // height in this rare case before deciding.
@@ -262,12 +273,18 @@ class Controller<R extends VirtualRow> {
 
   /** Scrolling up by wheel, touch or keys stops following the bottom at once. */
   onWheel = (event: WheelEvent): void => {
-    if (event.deltaY < 0) this.setPinned(false);
+    if (event.deltaY < 0 && this.canScrollUp()) this.setPinned(false);
   };
 
   onKeyDown = (event: KeyboardEvent): void => {
-    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) this.setPinned(false);
+    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) && this.canScrollUp())
+      this.setPinned(false);
   };
+
+  /** A conversation that fits on screen, or one already at its top, cannot be scrolled away from. */
+  canScrollUp(): boolean {
+    return (this.scroller?.scrollTop ?? 0) > 0;
+  }
 
   onRowsResized = (entries: ResizeObserverEntry[]): void => {
     let changed = false;
