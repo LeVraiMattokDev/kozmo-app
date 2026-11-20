@@ -43,9 +43,12 @@ export function createActions(api: KozmoApi, store: KozmoStore): Actions {
     void store.getState().selectConversation(conversationId);
   };
 
+  /** Bots with a conversation being created, so a double press makes one, not two. */
+  const creating = new Set<string>();
   const newConversation = async (botId?: string): Promise<string | null> => {
     const target = botId ?? store.getState().selectedBotId;
-    if (!target) return null;
+    if (!target || creating.has(target)) return null;
+    creating.add(target);
     try {
       const conversation = await api.invoke('conversations.create', { botId: target, title: null });
       ui().setView('chat');
@@ -55,6 +58,8 @@ export function createActions(api: KozmoApi, store: KozmoStore): Actions {
     } catch (error) {
       fail(error);
       return null;
+    } finally {
+      creating.delete(target);
     }
   };
 

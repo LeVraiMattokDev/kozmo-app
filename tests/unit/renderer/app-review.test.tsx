@@ -28,4 +28,19 @@ async function renderApp(options: Parameters<typeof createMockApi>[0] = {}) {
 }
 
 describe('review fixes', () => {
+  it('makes one conversation when New conversation is pressed twice at once', async () => {
+    const { api } = createMockApi({ chunkDelayMs: 1 });
+    const store = createKozmoStore(api);
+    await store.getState().init();
+    const botId = store.getState().botOrder[0] ?? '';
+    const before = (await api.invoke('conversations.list', { botId, includeArchived: false }))
+      .length;
+    const actions = createActions(api, store);
+    await Promise.all([actions.newConversation(botId), actions.newConversation(botId)]);
+    const after = (await api.invoke('conversations.list', { botId, includeArchived: false }))
+      .length;
+    expect(after).toBe(before + 1);
+    store.getState().dispose();
+  });
+
 });
