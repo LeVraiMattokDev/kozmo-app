@@ -89,6 +89,15 @@ export function Transcript({
     }
   }, [approvalFocus, active, conversationId, store, scrollToKey]);
 
+  // The person sent a message: show the end of the conversation, where it appears.
+  const followLatest = useUi((s) => s.followLatest);
+  const lastFollow = useRef(followLatest);
+  useEffect(() => {
+    if (!active || followLatest === lastFollow.current) return;
+    lastFollow.current = followLatest;
+    scrollToBottom();
+  }, [followLatest, active, scrollToBottom]);
+
   const botName = useKozmo((s) => s.bots[botId]?.name ?? 'the bot');
   const lastItemId = itemIds[itemIds.length - 1];
 

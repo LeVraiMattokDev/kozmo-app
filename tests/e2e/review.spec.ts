@@ -65,3 +65,29 @@ test('a small scroll up while the bot writes stops following, and a short conver
     removeDataDir(dataDir);
   }
 });
+
+test('sending a message after scrolling up to read brings the conversation to its end', async () => {
+  const dataDir = newDataDir();
+  try {
+    const { app, page } = await launch({ dataDir });
+    await createBot(page, 'Ada', 'ask');
+    await send(page, 'stream words=600 delay=1 chunk=20');
+    await waitForTurnState(page, 'completed');
+    await transcript(page).evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+    await send(page, 'hello');
+    await waitForTurnState(page, 'completed');
+    await expect
+      .poll(async () => {
+        const state = await scrollState(page);
+        return state.max - state.top;
+      })
+      .toBeLessThan(2);
+    await expect(page.getByRole('button', { name: 'Jump to latest' })).toHaveCount(0);
+    await app.close();
+  } finally {
+    removeDataDir(dataDir);
+  }
+});

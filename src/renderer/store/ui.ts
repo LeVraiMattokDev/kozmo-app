@@ -55,6 +55,8 @@ interface UiState {
   composerFocus: number;
   /** Bumped to ask the active transcript to scroll to its pending approval. */
   approvalFocus: number;
+  /** Bumped when the person sends a message, so the active transcript goes to its end. */
+  followLatest: number;
 
   setView: (view: MainView) => void;
   setRailWidth: (width: number) => void;
@@ -77,6 +79,7 @@ interface UiState {
   requeueFailed: (conversationId: string, message: QueuedMessage) => void;
   focusComposer: () => void;
   focusApproval: () => void;
+  showLatest: () => void;
 }
 
 let toastId = 0;
@@ -98,6 +101,7 @@ export const useUi = create<UiState>()((set, get) => ({
   queues: {},
   composerFocus: 0,
   approvalFocus: 0,
+  followLatest: 0,
 
   setView: (view) => set({ view }),
   setRailWidth: (width) => {
@@ -172,6 +176,7 @@ export const useUi = create<UiState>()((set, get) => ({
     })),
   focusComposer: () => set((s) => ({ composerFocus: s.composerFocus + 1 })),
   focusApproval: () => set((s) => ({ approvalFocus: s.approvalFocus + 1 })),
+  showLatest: () => set((s) => ({ followLatest: s.followLatest + 1 })),
 }));
 
 // --- Drafts: kept per conversation, outside React so typing never re-renders anything ------

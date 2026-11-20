@@ -109,6 +109,7 @@ export function Composer({
       toastError({ code: 'VALIDATION', message: 'This message is too long to send.' });
       return;
     }
+    useUi.getState().showLatest();
     if (canQueue && conversationId) {
       enqueue(conversationId, message);
       clear();
