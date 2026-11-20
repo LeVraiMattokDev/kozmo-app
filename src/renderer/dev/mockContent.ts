@@ -64,6 +64,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: 'Claude Pro, Max, Team and Enterprise',
         computerKinds: ['container', 'local'],
         acceptsPastedToken: true,
+        guide: 'paste-code',
       },
       {
         method: 'api-key',
@@ -73,6 +74,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['container', 'local'],
         acceptsPastedToken: false,
+        guide: null,
       },
       {
         method: 'local-login',
@@ -82,6 +84,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['local'],
         acceptsPastedToken: false,
+        guide: null,
       },
     ],
     local: { found: true, programs: ['claude-agent-acp'], installHint: null },
@@ -141,6 +144,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: 'ChatGPT Plus, Pro, Business, Edu and Enterprise',
         computerKinds: ['container'],
         acceptsPastedToken: false,
+        guide: 'device-code',
       },
       {
         method: 'api-key',
@@ -149,6 +153,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['container', 'local'],
         acceptsPastedToken: false,
+        guide: null,
       },
       {
         method: 'local-login',
@@ -158,6 +163,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['local'],
         acceptsPastedToken: false,
+        guide: null,
       },
     ],
     local: {
@@ -202,6 +208,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: 'ChatGPT Plus and Pro, GitHub Copilot, OpenCode Zen (not a Claude subscription)',
         computerKinds: ['container'],
         acceptsPastedToken: false,
+        guide: 'terminal',
       },
       {
         method: 'api-key',
@@ -210,6 +217,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['container', 'local'],
         acceptsPastedToken: false,
+        guide: null,
       },
       {
         method: 'local-login',
@@ -219,6 +227,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['local'],
         acceptsPastedToken: false,
+        guide: null,
       },
     ],
     local: {
@@ -257,6 +266,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: 'Claude Pro and Max, ChatGPT Plus and Pro, GitHub Copilot',
         computerKinds: ['container'],
         acceptsPastedToken: false,
+        guide: 'terminal',
       },
       {
         method: 'api-key',
@@ -265,6 +275,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['container', 'local'],
         acceptsPastedToken: false,
+        guide: null,
       },
       {
         method: 'local-login',
@@ -274,6 +285,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['local'],
         acceptsPastedToken: false,
+        guide: null,
       },
     ],
     local: {
@@ -334,6 +346,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: 'Google AI Pro and Ultra, Gemini Code Assist',
         computerKinds: ['container'],
         acceptsPastedToken: false,
+        guide: 'paste-code',
       },
       {
         method: 'api-key',
@@ -342,6 +355,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['container', 'local'],
         acceptsPastedToken: false,
+        guide: null,
       },
       {
         method: 'local-login',
@@ -351,6 +365,7 @@ export const mockProviders: ProviderInfo[] = [
         unlocks: null,
         computerKinds: ['local'],
         acceptsPastedToken: false,
+        guide: null,
       },
     ],
     local: {

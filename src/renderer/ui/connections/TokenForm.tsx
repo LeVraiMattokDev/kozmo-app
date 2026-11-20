@@ -83,8 +83,8 @@ export function TokenForm({
       {error ? <p className="text-xs text-danger">{error}</p> : null}
       <p className="text-xs text-fg-2">
         Run <span className="font-mono text-fg">claude setup-token</span> where you are signed in,
-        or use the sign-in here, then paste the token it prints. Kozmo keeps it in your system
-        keychain and gives it only to {provider.name}.
+        or use the sign-in here, then paste the token it prints. Kozmo keeps it encrypted on this
+        machine and gives it only to {provider.name}.
       </p>
     </form>
   );

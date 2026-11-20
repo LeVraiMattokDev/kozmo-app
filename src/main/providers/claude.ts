@@ -34,10 +34,13 @@ export const claudeProvider: ProviderManifest = {
       delivery: { kind: 'env', variable: 'CLAUDE_CODE_OAUTH_TOKEN' },
       label: 'Claude subscription',
       instructions:
-        'Open the link, sign in to Claude and approve, then paste the code shown into the terminal. Claude Code then prints a token valid for one year, which Kozmo keeps in your system keychain.',
+        'Sign in to Claude in your browser and approve. Claude then shows a code: paste it here. Kozmo keeps the resulting sign-in on this machine and gives it only to Claude Code.',
       unlocks: 'Claude Pro, Max, Team and Enterprise',
       completion: 'token-in-output',
       tokenPattern: 'sk-ant-oat01-[A-Za-z0-9_-]{40,}',
+      guide: 'paste-code',
+      failurePattern: 'OAuth error: ([^\\n]{1,300})',
+      autoAnswers: [],
     },
     {
       method: 'api-key',

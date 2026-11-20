@@ -188,6 +188,12 @@ export const apiCalls = {
     z.object({ folderToken: IdSchema, path: z.string() }).nullable(),
   ),
 
+  /**
+   * Puts text on the system clipboard. The interface cannot write to the clipboard itself (it
+   * holds no browser permission), so every copy goes through here.
+   */
+  'system.copyText': call(z.object({ text: z.string().max(4_000_000) }).strict(), Void),
+
   // --- Providers and connections ---------------------------------------------------------------
 
   /** Every provider this build offers, in display order. */
@@ -255,6 +261,14 @@ export const apiCalls = {
         rows: z.number().int().min(2).max(500),
       })
       .strict(),
+    Void,
+  ),
+  /**
+   * Gives the sign-in program the code its page showed the person (`paste-code` sign-ins): types
+   * it and presses Enter.
+   */
+  'connections.signIn.submitCode': call(
+    z.object({ signInId: IdSchema, code: z.string().trim().min(1).max(4096) }).strict(),
     Void,
   ),
   /** Stops a running sign-in. Emits `signIn.changed` with `cancelled`. */

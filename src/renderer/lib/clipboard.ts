@@ -1,31 +1,23 @@
 /**
- * Copies text. The async clipboard API can be refused by the app's permission policy, so a
- * selection-based copy is used as a fallback; it needs no permission.
+ * Copying text. The interface holds no browser permission, so the async clipboard API is refused
+ * and a selection-based copy fails inside dialogs (they keep focus to themselves). The app's main
+ * process writes to the clipboard instead; `main.tsx` installs that writer at start.
  */
+type ClipboardWriter = (text: string) => Promise<void>;
+
+let writer: ClipboardWriter | null = null;
+
+export function setClipboardWriter(next: ClipboardWriter | null): void {
+  writer = next;
+}
+
+/** Copies `text`; resolves whether it really reached the clipboard. */
 export async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    if (writer) await writer(text);
+    else await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    area.style.pointerEvents = 'none';
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    document.body.append(area);
-    area.select();
-    let ok: boolean;
-    try {
-      // The deprecated command is the only copy that needs no permission.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    area.remove();
-    active?.focus();
-    return ok;
+    return false;
   }
 }

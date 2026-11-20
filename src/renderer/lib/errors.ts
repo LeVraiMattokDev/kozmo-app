@@ -45,7 +45,7 @@ const copy: Readonly<Record<ErrorCode, ErrorCopy>> = {
   ENGINE_MISSING: { title: 'No container engine', action: 'open-settings' },
   PROVIDER_UNAVAILABLE: { title: 'Agent not available', action: 'open-connections' },
   NOT_SIGNED_IN: { title: 'Not connected', action: 'open-connections' },
-  SECURE_STORAGE_UNAVAILABLE: { title: 'No system keychain', action: 'none' },
+  SECURE_STORAGE_UNAVAILABLE: { title: 'Secrets cannot be stored', action: 'none' },
   AGENT_START_FAILED: { title: 'The agent could not start', action: 'retry' },
   AGENT_CRASHED: { title: 'The agent stopped', action: 'retry' },
   AGENT_TIMEOUT: { title: 'The agent stopped responding', action: 'retry' },

@@ -17,16 +17,26 @@ export type Completion = 'token-in-output' | 'exit-and-file' | 'file-appears';
 /** Removes terminal control sequences, keeping the text a person sees. */
 export function stripAnsi(text: string): string {
   /* eslint-disable no-control-regex -- terminal control sequences are exactly what is removed */
-  return text
-    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-    .replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, '')
-    .replace(/\x1b[()][0-9A-Za-z]/g, '')
-    .replace(/\x1b[=>78DEHM]/g, '')
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
+  return (
+    text
+      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+      // Programs place words with cursor moves instead of spaces.
+      .replace(/\x1b\[\d*[CG]/g, ' ')
+      .replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, '')
+      .replace(/\x1b[()][0-9A-Za-z]/g, '')
+      .replace(/\x1b[=>78DEHM]/g, '')
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+  );
   /* eslint-enable no-control-regex */
 }
 
 const URL_PATTERN = /https:\/\/[^\s"'<>`|│]+/g;
+/**
+ * Terminal hyperlinks (OSC 8): the whole address, however the program wrapped the text it shows
+ * for it. Claude Code prints its sign-in link this way.
+ */
+// eslint-disable-next-line no-control-regex -- the escape sequence is what is matched
+const HYPERLINK_PATTERN = /\x1b\]8;[^;\x07\x1b]*;(https:\/\/[^\x07\x1b\s]+)(?:\x07|\x1b\\)/g;
 /**
  * Links sign-in programs print that are not where to sign in: documentation, terms and privacy
  * notices (Gemini CLI shows its terms before the sign-in link). Never offered as the sign-in page.
@@ -48,15 +58,22 @@ export type FlowEvent =
 export class SignInFlow {
   #state: FlowState = 'preparing';
   #text = '';
+  #raw = '';
   #link: string | null = null;
   #code: string | null = null;
   #token: string | null = null;
   #reason: string | null = null;
   readonly #completion: Completion;
   readonly #tokenPattern: RegExp | null;
+  readonly #failurePattern: RegExp | null;
 
-  constructor(completion: Completion, tokenPattern: string | null) {
+  constructor(
+    completion: Completion,
+    tokenPattern: string | null,
+    failurePattern: string | null = null,
+  ) {
     this.#completion = completion;
+    this.#failurePattern = failurePattern ? new RegExp(failurePattern) : null;
     this.#tokenPattern = tokenPattern
       ? new RegExp(`(?:^|[^A-Za-z0-9_-])(${tokenPattern})(?=[^A-Za-z0-9_-])`)
       : null;
@@ -99,12 +116,19 @@ export class SignInFlow {
   output(data: string): FlowEvent[] {
     if (this.finished) return [];
     const events: FlowEvent[] = [];
+    this.#raw = (this.#raw + data).slice(-WINDOW_CHARS);
     this.#text = (this.#text + stripAnsi(data)).slice(-WINDOW_CHARS);
-    const urls = [...this.#text.matchAll(URL_PATTERN)]
-      .map((m) => m[0].replace(/[.,;:)\]]+$/, ''))
-      .filter((u) => !NOT_A_SIGN_IN_PAGE.test(u));
+    // A hyperlink carries the whole address; text may be a piece of one the program wrapped.
+    const hyperlinks = [...this.#raw.matchAll(HYPERLINK_PATTERN)].map((m) => m[1] ?? '');
+    const printed = [...this.#text.matchAll(URL_PATTERN)].map((m) =>
+      m[0].replace(/[.,;:)\]]+$/, ''),
+    );
+    const usable = (list: string[]): string[] =>
+      list.filter((u) => u.length <= 4096 && !NOT_A_SIGN_IN_PAGE.test(u));
+    const urls = usable(hyperlinks).length > 0 ? usable(hyperlinks) : usable(printed);
     const url = urls[urls.length - 1];
-    if (url && url !== this.#link && url.length <= 4096) {
+    // The start of the link already known is that link again, cut at the terminal's width.
+    if (url && url !== this.#link && !(this.#link?.startsWith(url) ?? false)) {
       this.#link = url;
       events.push({ kind: 'link', url });
     }
@@ -112,6 +136,12 @@ export class SignInFlow {
     if (code && code !== this.#code) {
       this.#code = code;
       events.push({ kind: 'code', code });
+    }
+    const refusal = this.#failurePattern?.exec(this.#text);
+    if (refusal) {
+      const said = (refusal[1] ?? refusal[0]).replace(/\s+/g, ' ').trim();
+      events.push(...this.#set('failed', said || 'The sign-in was refused.'));
+      return events;
     }
     if (this.#completion === 'token-in-output' && this.#tokenPattern) {
       // The token must be followed by something else, so a token still arriving in pieces is

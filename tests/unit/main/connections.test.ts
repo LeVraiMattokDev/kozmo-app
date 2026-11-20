@@ -303,7 +303,7 @@ describe('credential delivery', () => {
     expect(events.of('connection.changed').at(-1)?.connection.state).toBe('disconnected');
   });
 
-  it('refuses to store secrets without a real keychain', async () => {
+  it('refuses to store secrets when no secret storage is available', async () => {
     const { service } = setup({ keychain: false });
     await expect(service.setApiKey('claude', 'sk-ant-x')).rejects.toMatchObject({
       code: 'SECURE_STORAGE_UNAVAILABLE',

@@ -28,10 +28,13 @@ export const codexProvider: ProviderManifest = {
       delivery: { kind: 'shared-file', file: '.codex/auth.json' },
       label: 'ChatGPT plan',
       instructions:
-        'Open the link, sign in to ChatGPT and enter the code shown. Device sign-in must be allowed in your ChatGPT security settings (or by your workspace admin).',
+        'Sign in to ChatGPT in your browser and type the code shown here. If ChatGPT refuses the code, allow device code sign-in in its security settings (or ask your workspace admin).',
       unlocks: 'ChatGPT Plus, Pro, Business, Edu and Enterprise',
       completion: 'exit-and-file',
       tokenPattern: null,
+      guide: 'device-code',
+      failurePattern: null,
+      autoAnswers: [],
     },
     {
       method: 'api-key',

@@ -1902,6 +1902,7 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
   return {
     'app.info': () => ({
       name: 'Kozmo',
+      secretStorage: 'keychain',
       version: '0.1.0',
       platform: 'linux',
       arch: 'x64',
@@ -1935,6 +1936,10 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
       m.settings = next;
       m.emit('settings.changed', { settings: next });
       return next;
+    },
+    'system.copyText': async ({ text }) => {
+      await navigator.clipboard.writeText(text);
+      return null;
     },
     'system.pickFolder': () => ({
       folderToken: newId('folder'),
@@ -2006,6 +2011,7 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
         link: null,
         userCode: null,
         instructions: spec.instructions,
+        guide: spec.guide ?? 'terminal',
       };
       signIns.set(session.id, { session, script, typed: '' });
       const say = (ms: number, data: string): void =>
@@ -2060,6 +2066,17 @@ function mockHandlers(m: MockBackend): CallHandlers<void> {
         m.emit('signIn.changed', { session: live.session });
         later(6000, () => finishSignIn(signInId, 'succeeded', null));
       }
+      return null;
+    },
+    'connections.signIn.submitCode': ({ signInId, code }) => {
+      const live = signIns.get(signInId);
+      if (!live) throw new KozmoError('NOT_FOUND');
+      if (live.session.state !== 'running') return null;
+      if (code.length < 6)
+        later(600, () =>
+          finishSignIn(signInId, 'failed', 'The code was not accepted. Start the sign-in again.'),
+        );
+      else later(900, () => finishSignIn(signInId, 'succeeded', null));
       return null;
     },
     'connections.signIn.resize': () => null,

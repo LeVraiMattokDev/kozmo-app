@@ -5,7 +5,9 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import {
   BrowserWindow,
+  Menu,
   app,
+  clipboard,
   dialog,
   ipcMain,
   nativeTheme,
@@ -21,6 +23,7 @@ import { checkEventPayload, dispatchCall, ipcChannels, type EventSink } from '..
 import type { WindowState } from '../shared/model';
 import type { AgentTimeouts } from './agents/manager';
 import { Core, type Platform } from './core';
+import { createSecretStore } from './secrets';
 import { contentSecurityPolicy, isAllowedRendererRequest, isSafeExternalUrl } from './security';
 import { isVisibleOnSomeDisplay, loadWindowBounds, saveWindowBounds } from './window-state';
 
@@ -115,6 +118,9 @@ function start(): void {
     electronVersion: process.versions.electron,
     chromeVersion: process.versions.chrome,
     openExternal: (url) => shell.openExternal(url),
+    copyText: async (text) => {
+      await clipboard.writeText(text);
+    },
     async pickFolder(title) {
       const options: Electron.OpenDialogOptions = {
         properties: ['openDirectory', 'createDirectory'],
@@ -152,14 +158,19 @@ function start(): void {
       close: () => mainWindow?.close(),
     },
     quit: () => app.quit(),
-    secrets: {
-      // On Linux without a keyring Electron falls back to a fixed key; that is not a keychain.
-      isAvailable: async () =>
-        (await safeStorage.isAsyncEncryptionAvailable()) &&
-        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
-      encrypt: async (text) => new Uint8Array(await safeStorage.encryptStringAsync(text)),
-      decrypt: async (data) => (await safeStorage.decryptStringAsync(Buffer.from(data))).result,
-    },
+    secrets: createSecretStore({
+      keychain: {
+        // On Linux without a keyring Electron falls back to a fixed key; that is not a keychain.
+        isAvailable: async () =>
+          (await safeStorage.isAsyncEncryptionAvailable()) &&
+          (process.platform !== 'linux' ||
+            safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+        encrypt: async (text) => new Uint8Array(await safeStorage.encryptStringAsync(text)),
+        decrypt: async (data) => (await safeStorage.decryptStringAsync(Buffer.from(data))).result,
+      },
+      keyFile: path.join(userData, 'secrets.key'),
+      allowKeyFile: process.platform === 'linux',
+    }),
   };
 
   ipcMain.handle(ipcChannels.call, async (event, name: unknown, input: unknown) => {
@@ -355,5 +366,22 @@ function hardenWebContents(contents: WebContents): void {
     }
   });
   contents.on('will-redirect', (event) => event.preventDefault());
+  // A right click offers cut, copy and paste where they apply: in fields, in terminals (which
+  // hold a hidden field under the pointer) and on selected text.
+  contents.on('context-menu', (_event, params) => {
+    const template: Electron.MenuItemConstructorOptions[] = [];
+    if (params.isEditable) {
+      template.push(
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+      );
+    } else if (params.selectionText.trim() !== '') {
+      template.push({ role: 'copy' });
+    }
+    if (template.length > 0) Menu.buildFromTemplate(template).popup();
+  });
   contents.on('will-attach-webview', (event) => event.preventDefault());
 }

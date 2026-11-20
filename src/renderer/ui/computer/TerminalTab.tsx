@@ -12,6 +12,7 @@ import { useApi } from '../../store/store';
 import { useActions } from '../actions';
 import { Button } from '../primitives/Button';
 import { ErrorState } from '../primitives/States';
+import { handleClipboardKey } from './xtermClipboard';
 import { mirrorTerminalStyles, terminalFont, terminalTheme, watchTheme } from './xtermTheme';
 
 /**
@@ -54,7 +55,9 @@ export default function TerminalTab({
     const fit = new FitAddon();
     term.loadAddon(fit);
     // App shortcuts pass through the terminal (see isAppKeyInTerminal).
-    term.attachCustomKeyEventHandler((event) => !isAppKeyInTerminal(event));
+    term.attachCustomKeyEventHandler(
+      (event) => !isAppKeyInTerminal(event) && !handleClipboardKey(term, event),
+    );
     term.loadAddon(new WebLinksAddon((_event, uri) => actions.openExternal(uri)));
     const stopStyles = mirrorTerminalStyles(host);
     term.open(host);

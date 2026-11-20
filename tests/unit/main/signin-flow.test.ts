@@ -119,3 +119,71 @@ describe('hiding a printed token', () => {
     expect(redactor.flush()).toBe('s');
   });
 });
+
+describe('links and refusals as real programs print them', () => {
+  const full =
+    'https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&code_challenge=xqcCvYMKRIIgMWMYRhx_kOiwp1Lpxvi8MOrWVWZEe_8&code_challenge_method=S256&state=NR9Bs5V0C8mCPjc8ip94CjYAavSYw3M9-gRvtXZS1Lc';
+  // Claude Code in a 70 column terminal: each line of the wrapped link is a hyperlink to all of it.
+  const wrapped = [
+    `\u001b]8;id=1wn467r;${full}\u0007${full.slice(0, 69)}\u001b]8;;\u0007\r\r\n`,
+    `\u001b]8;id=1wn467r;${full}\u0007${full.slice(69, 138)}\u001b]8;;\u0007\r\r\n`,
+    `\u001b]8;id=1wn467r;${full}\u0007${full.slice(138)}\u001b]8;;\u0007\r\r\n`,
+    '\u001b[2GPaste\u001b[8Gcode\u001b[13Ghere\u001b[18Gif\u001b[21Gprompted\r\r\n',
+  ].join('');
+
+  it('takes the whole link from a hyperlink the program wrapped over several lines', () => {
+    const flow = new SignInFlow('token-in-output', 'sk-ant-oat01-[A-Za-z0-9_-]{40,}');
+    flow.started();
+    expect(flow.output(wrapped)).toEqual([{ kind: 'link', url: full }]);
+    expect(flow.link).toBe(full);
+  });
+
+  it('finds a hyperlink that arrives in pieces', () => {
+    const flow = new SignInFlow('token-in-output', 'sk-ant-oat01-[A-Za-z0-9_-]{40,}');
+    flow.started();
+    const events = [...flow.output(wrapped.slice(0, 200)), ...flow.output(wrapped.slice(200))];
+    expect(events.filter((e) => e.kind === 'link').pop()).toEqual({ kind: 'link', url: full });
+  });
+
+  it('keeps the link it knows when the program prints its beginning again', () => {
+    const flow = new SignInFlow('exit-and-file', null);
+    flow.started();
+    const link = 'https://example.com/authorize?state=abcdefghijklmnopqrstuvwxyz';
+    expect(flow.output(`Go to ${link}\r\n`)).toEqual([{ kind: 'link', url: link }]);
+    // Redrawn in a narrower window: the same link, cut.
+    expect(flow.output(`Go to ${link.slice(0, 40)}\r\n${link.slice(40)}\r\n`)).toEqual([]);
+    expect(flow.link).toBe(link);
+  });
+
+  it('reads words a program placed with cursor moves', () => {
+    expect(stripAnsi('\u001b[2GOAuth\u001b[8Gerror:\u001b[15GNo')).toBe(' OAuth error: No');
+  });
+
+  it('ends with the program’s own words when it refuses the code', () => {
+    const flow = new SignInFlow(
+      'token-in-output',
+      'sk-ant-oat01-[A-Za-z0-9_-]{40,}',
+      'OAuth error: ([^\\n]{1,300})',
+    );
+    flow.started();
+    const events = flow.output(
+      "\u001b[2G✘\u001b[4GOAuth\u001b[10Gerror:\u001b[17GThat\u001b[22Gcode\u001b[27Gwasn't\u001b[34Gaccepted.\r\r\n\u001b[2GPress\u001b[8GEnter",
+    );
+    expect(events).toEqual([
+      { kind: 'state', state: 'failed', reason: "That code wasn't accepted." },
+    ]);
+    expect(flow.finished).toBe(true);
+  });
+
+  it('reads a token printed on one line of a wide terminal', () => {
+    const flow = new SignInFlow('token-in-output', 'sk-ant-oat01-[A-Za-z0-9_-]{40,}');
+    flow.started();
+    const events = flow.output(
+      `\u001b[2GLong-lived\u001b[13Gauthentication\u001b[28Gtoken\u001b[34Gcreated\r\r\n\r\r\n\u001b[2G${claudeToken}\r\r\n\r\r\n\u001b[2GStore\u001b[8Gthis`,
+    );
+    expect(events).toEqual([
+      { kind: 'token', token: claudeToken },
+      { kind: 'state', state: 'succeeded', reason: null },
+    ]);
+  });
+});

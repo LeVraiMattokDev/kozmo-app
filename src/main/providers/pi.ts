@@ -48,6 +48,9 @@ export const piProvider: ProviderManifest = {
       unlocks: 'Claude Pro and Max, ChatGPT Plus and Pro, GitHub Copilot',
       completion: 'exit-and-file',
       tokenPattern: null,
+      guide: 'terminal',
+      failurePattern: null,
+      autoAnswers: [],
     },
     {
       method: 'api-key',

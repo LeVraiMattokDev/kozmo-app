@@ -207,21 +207,6 @@ export async function answerDialogs(
   }, answers);
 }
 
-/**
- * Gives the app a keychain on machines without one (Linux CI has no keyring), by standing in for
- * Electron's safeStorage in the test's main process only. Secrets stay in the test's profile.
- */
-export async function fakeKeychain(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ safeStorage }) => {
-    const target = safeStorage as unknown as Record<string, unknown>;
-    target['isAsyncEncryptionAvailable'] = () => Promise.resolve(true);
-    target['getSelectedStorageBackend'] = () => 'gnome_libsecret';
-    target['encryptStringAsync'] = (text: string) => Promise.resolve(Buffer.from(`kz:${text}`));
-    target['decryptStringAsync'] = (data: Buffer) =>
-      Promise.resolve({ result: data.toString().slice(3), shouldReEncrypt: false });
-  });
-}
-
 /** The text a terminal shows (xterm's rows). */
 export function terminalText(scope: Locator): Promise<string> {
   return scope.locator('.xterm-rows').innerText();

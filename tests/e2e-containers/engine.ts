@@ -44,7 +44,12 @@ export function objectsOf(owner: string): string[] {
 /** Removes this suite's objects, and nothing else. */
 export function removeLeftovers(options: { keepTools?: boolean } = {}): void {
   for (const name of lines(docker(['ps', '-a', '--format', '{{.Names}}'])))
-    if (name.startsWith(E2E_PREFIX)) docker(['rm', '-f', '-v', name]);
+    if (name.startsWith(E2E_PREFIX)) {
+      // The app may be removing it at this very moment.
+      const result = spawnSync('docker', ['rm', '-f', '-v', name], { encoding: 'utf8' });
+      if (result.status !== 0 && !/already in progress|No such container/.test(result.stderr))
+        throw new Error(`docker rm ${name} failed: ${result.stderr.trim()}`);
+    }
   for (const name of lines(docker(['images', '--format', '{{.Repository}}:{{.Tag}}'])))
     if (name.startsWith(E2E_PREFIX)) docker(['rmi', '-f', name]);
   for (const name of lines(docker(['volume', 'ls', '--format', '{{.Name}}'])))

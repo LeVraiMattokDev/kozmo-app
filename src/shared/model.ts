@@ -349,6 +349,15 @@ export const CredentialDeliverySchema = z.discriminatedUnion('kind', [
 ]);
 export type CredentialDelivery = z.infer<typeof CredentialDeliverySchema>;
 
+/**
+ * What a sign-in asks of the person, which decides what the app shows:
+ * - `paste-code`: open the link, sign in, then give Kozmo the code the page shows;
+ * - `device-code`: open the link and type the code Kozmo shows on that page;
+ * - `terminal`: the program asks questions of its own first, so its terminal is shown.
+ */
+export const SignInGuideSchema = z.enum(['paste-code', 'device-code', 'terminal']);
+export type SignInGuide = z.infer<typeof SignInGuideSchema>;
+
 export const SignInSpecSchema = z.discriminatedUnion('method', [
   z.object({
     method: z.literal('subscription'),
@@ -374,6 +383,19 @@ export const SignInSpecSchema = z.discriminatedUnion('method', [
     completion: z.enum(['token-in-output', 'exit-and-file', 'file-appears']),
     /** Regular expression source for `token-in-output`. */
     tokenPattern: z.string().max(200).nullable(),
+    guide: SignInGuideSchema,
+    /**
+     * Regular expression source for what the program prints when it refuses the sign-in (a wrong
+     * or expired code). Its first group is shown to the person; the sign-in then ends as failed.
+     */
+    failurePattern: z.string().max(200).nullable(),
+    /**
+     * Questions the program asks that have one right answer here: when its output matches
+     * `pattern` (a regular expression source), Kozmo types `input`, once.
+     */
+    autoAnswers: z
+      .array(z.object({ pattern: z.string().min(1).max(200), input: z.string().max(100) }))
+      .max(8),
   }),
   z.object({
     method: z.literal('api-key'),
@@ -504,6 +526,8 @@ export const ConnectionMethodInfoSchema = z.object({
    * (`connections.setSubscriptionToken`), for example the one `claude setup-token` prints.
    */
   acceptsPastedToken: z.boolean(),
+  /** What an interactive sign-in asks of the person; `null` when there is none to run. */
+  guide: SignInGuideSchema.nullable(),
 });
 export type ConnectionMethodInfo = z.infer<typeof ConnectionMethodInfoSchema>;
 
@@ -579,6 +603,7 @@ export const SignInSessionSchema = z.object({
   userCode: z.string().max(100).nullable(),
   /** What the person should do now, in plain words. */
   instructions: z.string().max(1000).nullable(),
+  guide: SignInGuideSchema,
 });
 export type SignInSession = z.infer<typeof SignInSessionSchema>;
 
@@ -877,6 +902,11 @@ export const AppInfoSchema = z.object({
   chromeVersion: z.string(),
   /** True in development builds and test runs. */
   isDevelopment: z.boolean(),
+  /**
+   * Where secrets are kept: the system `keychain`, or (Linux desktops without one) a key `file`
+   * only this account can read.
+   */
+  secretStorage: z.enum(['keychain', 'file']),
   /** Set when storage failed to open; the interface shows it instead of the app. */
   startupError: UserErrorSchema.nullable(),
 });

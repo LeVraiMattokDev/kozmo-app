@@ -116,6 +116,7 @@ function connectionMethods(manifest: ProviderManifest): ConnectionMethodInfo[] {
         // A token in the environment works anywhere; credential files live in Kozmo's volumes.
         computerKinds: spec.delivery.kind === 'env' ? [...manifest.computerKinds] : ['container'],
         acceptsPastedToken: spec.delivery.kind === 'env' && spec.tokenPattern !== null,
+        guide: spec.guide,
       });
     } else if (spec.method === 'api-key') {
       methods.push({
@@ -127,6 +128,7 @@ function connectionMethods(manifest: ProviderManifest): ConnectionMethodInfo[] {
         unlocks: null,
         computerKinds: [...manifest.computerKinds],
         acceptsPastedToken: false,
+        guide: null,
       });
     } else if (
       manifest.computerKinds.includes('local') &&
@@ -140,6 +142,7 @@ function connectionMethods(manifest: ProviderManifest): ConnectionMethodInfo[] {
         unlocks: null,
         computerKinds: ['local'],
         acceptsPastedToken: false,
+        guide: null,
       });
     }
   }

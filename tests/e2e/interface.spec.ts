@@ -9,7 +9,6 @@ import {
   activeView,
   answerDialogs,
   createBot,
-  fakeKeychain,
   lastBotMessage,
   lastNotice,
   launch,
@@ -221,15 +220,10 @@ test('connections: each provider explains how it connects, and keys can be added
     await expect(claude.getByRole('button', { name: 'Sign in' })).toBeDisabled();
     await expect(claude).toContainText('signing in needs the container engine');
 
-    // Without a keychain the key is refused with a plain explanation.
+    // The key is kept (in the keychain, or in a key file on a desktop without one) and the
+    // provider reads "signed in, not verified yet".
     await claude.getByRole('button', { name: 'Add key' }).click();
     await claude.getByLabel('Anthropic API key').fill('sk-ant-api03-not-a-real-key-000000');
-    await claude.getByRole('button', { name: 'Save key' }).click();
-    await expect(claude.getByText(/keychain/i).first()).toBeVisible();
-    await shot(page, '31-connections-no-keychain');
-
-    // With one, the key is kept and the provider reads "signed in, not verified yet".
-    await fakeKeychain(app);
     await claude.getByRole('button', { name: 'Save key' }).click();
     await expect(claude.getByTestId('connection-status')).toHaveText('Signed in, not verified yet');
     await shot(page, '32-connections-key-unverified');

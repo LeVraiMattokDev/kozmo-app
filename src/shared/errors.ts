@@ -62,7 +62,7 @@ export const defaultErrorMessages: Readonly<Record<ErrorCode, string>> = {
   PROVIDER_UNAVAILABLE: 'This agent is not available on this machine.',
   NOT_SIGNED_IN: 'This bot’s provider is not connected yet.',
   SECURE_STORAGE_UNAVAILABLE:
-    'Kozmo cannot store secrets because the system keychain is not available.',
+    'Kozmo cannot store or read secrets: the system keychain is not available.',
   AGENT_START_FAILED: 'The bot’s agent program could not start.',
   AGENT_CRASHED: 'The bot’s agent program stopped unexpectedly.',
   AGENT_TIMEOUT: 'The bot’s agent program stopped responding.',

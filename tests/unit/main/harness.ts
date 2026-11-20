@@ -67,6 +67,7 @@ export function fakePlatform(overrides: Partial<Platform> = {}): Platform {
     electronVersion: 'test',
     chromeVersion: 'test',
     openExternal: () => Promise.resolve(),
+    copyText: () => Promise.resolve(),
     pickFolder: () => Promise.resolve(null),
     pickFilesToUpload: () => Promise.resolve([]),
     pickSaveLocation: () => Promise.resolve(null),
@@ -79,6 +80,7 @@ export function fakePlatform(overrides: Partial<Platform> = {}): Platform {
     quit: () => undefined,
     secrets: {
       isAvailable: () => Promise.resolve(true),
+      storage: () => Promise.resolve('keychain'),
       encrypt: (text) => Promise.resolve(new TextEncoder().encode(`enc:${text}`)),
       decrypt: (data) => Promise.resolve(new TextDecoder().decode(data).slice(4)),
     },

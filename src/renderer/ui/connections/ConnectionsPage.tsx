@@ -29,6 +29,7 @@ const SignInDialog = lazy(() => import('./SignInDialog'));
 /** One card per provider: whether it is connected, and the ways to connect it. */
 export default function ConnectionsPage() {
   const providers = useKozmo((s) => s.providers);
+  const storage = useKozmo((s) => s.appInfo?.secretStorage ?? 'keychain');
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="Connections" />
@@ -36,8 +37,11 @@ export default function ConnectionsPage() {
         <div className="mx-auto flex max-w-[720px] flex-col gap-6 px-6 pt-8 pb-16">
           <p className="max-w-[560px] text-sm text-fg-2">
             Your bots think with the AI subscriptions and accounts you already have. Connect each
-            once; every bot that uses it gets access. Keys and tokens you paste stay in your system
-            keychain, and your bots talk to the provider directly, never through Kozmo.
+            once; every bot that uses it gets access. Keys and sign-ins stay on this machine,{' '}
+            {storage === 'keychain'
+              ? 'in your system keychain'
+              : 'encrypted in a file only your account can read (this desktop has no keychain)'}
+            , and your bots talk to the provider directly, never through Kozmo.
           </p>
           {providers.length === 0 ? (
             <EmptyState icon={<Plug size={22} aria-hidden />} title="No agents in this build" />
@@ -334,7 +338,7 @@ export const ProviderCard = memo(function ProviderCard({ provider }: { provider:
         description={
           botCount > 0
             ? `${plural(botCount, 'bot')} using ${provider.name} will not be able to answer until you connect again.`
-            : 'Kozmo forgets this sign-in everywhere: the keychain and every bot’s computer. You can connect again at any time.'
+            : 'Kozmo forgets this sign-in everywhere: on this machine and in every bot’s computer. You can connect again at any time.'
         }
         confirmLabel="Disconnect"
         onConfirm={() =>
@@ -405,7 +409,7 @@ function ApiKeyForm({ provider, onDone }: { provider: ProviderInfo; onDone: () =
       </div>
       {error ? <p className="text-xs text-danger">{error}</p> : null}
       <p className="text-xs text-fg-2">
-        Stored encrypted in your system keychain and only given to this provider’s agent.
+        Stored encrypted on this machine and only given to this provider’s agent.
         {provider.apiKeyHelpUrl ? (
           <>
             {' '}

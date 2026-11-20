@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { KozmoApi } from '../shared/api';
 import { createApiClient } from '../shared/ipc';
+import { setClipboardWriter } from './lib/clipboard';
 import { createKozmoStore } from './store/store';
 import { App } from './ui/App';
 import './styles.css';
@@ -32,6 +33,7 @@ async function boot(): Promise<void> {
     root.render(<p style={{ padding: 24 }}>Kozmo’s interface runs inside the Kozmo app.</p>);
     return;
   }
+  setClipboardWriter((text) => api.invoke('system.copyText', { text }).then(() => undefined));
   const store = createKozmoStore(api);
   root.render(
     <StrictMode>

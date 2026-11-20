@@ -27,7 +27,7 @@ import { toKozmoError } from '../computers/engine/errors';
 import type { ComputerRegistry } from '../computers/registry';
 import { apiKeyVariable, signInSpec, substitute, type ProviderRegistry } from '../providers';
 import type { Store } from '../storage/store';
-import { SignInFlow, TokenRedactor, type FlowEvent } from './flow';
+import { SignInFlow, TokenRedactor, stripAnsi, type FlowEvent } from './flow';
 
 export interface Secrets {
   isAvailable(): Promise<boolean>;
@@ -64,6 +64,30 @@ export function authDir(providerId: string): string {
 }
 
 const SIGN_IN_TIMEOUT_MS = 20 * 60_000;
+/**
+ * The terminal of a guided sign-in is never shown, so it is made wide: the program then prints
+ * its link and its token on one line instead of cutting them at the window's width.
+ */
+const GUIDED_TERMINAL = { cols: 1000, rows: 50 };
+/** After typing a pasted code, how long before Enter is pressed (programs read them apart). */
+const SUBMIT_ENTER_DELAY_MS = 250;
+
+/**
+ * Agents save a renewed credential by writing a new file over the old one, which replaces
+ * Kozmo's link to the shared copy with a file of the bot's own. This keeps that file when it is
+ * the newer credential (it becomes the shared one) and puts the link back.
+ * Arguments: the file in the home, the shared file.
+ */
+export const KEEP_SHARED_CREDENTIAL = [
+  'f="$1"; t="$2"',
+  'if [ -f "$f" ] && [ ! -L "$f" ]; then',
+  '  if [ -s "$f" ] && { [ ! -e "$t" ] || [ "$f" -nt "$t" ]; }; then',
+  '    cp -p "$f" "$t.kozmo-new" && mv -f "$t.kozmo-new" "$t" || exit 1',
+  '  fi',
+  '  rm -f "$f"',
+  'fi',
+  'mkdir -p "$(dirname "$f")" && { [ "$(readlink "$f")" = "$t" ] || ln -sfn "$t" "$f"; }',
+].join('\n');
 const FILE_POLL_MS = 1500;
 /** Largest credential file Kozmo keeps in the keychain. */
 const MAX_CREDENTIAL_FILE_BYTES = 64 * 1024;
@@ -76,6 +100,10 @@ interface LiveSignIn {
   terminal: ComputerTerminal | null;
   size: { cols: number; rows: number };
   timers: NodeJS.Timeout[];
+  /** Automatic answers not given yet. */
+  answers: { pattern: RegExp; input: string }[];
+  /** What the program printed, as text, for matching its questions. */
+  seen: string;
   done: Promise<void>;
 }
 
@@ -469,6 +497,19 @@ export class ConnectionService {
     return { variables, env, authenticateWithApiKey };
   }
 
+  /**
+   * After a turn: when the bot's agent renewed its credential, the new one becomes the shared
+   * one at once, so the provider's other bots never sign in with the one it replaced.
+   */
+  async keepRenewedCredential(bot: Bot, computer: Computer): Promise<void> {
+    if (computer.kind !== 'container' || computer.state() !== 'running') return;
+    if (this.get(bot.providerId).method !== 'subscription') return;
+    const manifest = this.#deps.providers.get(bot.providerId);
+    const delivery = signInSpec(manifest, 'subscription')?.delivery;
+    if (delivery?.kind !== 'shared-file') return;
+    await this.#linkSharedFile(computer, manifest, delivery.file);
+  }
+
   #signingIn(providerId: string): boolean {
     for (const live of this.#signIns.values())
       if (live.session.providerId === providerId && !live.flow.finished) return true;
@@ -482,16 +523,9 @@ export class ConnectionService {
   ): Promise<void> {
     const link = `${HOME}/${file}`;
     const target = `${authDir(manifest.id)}/${path.posix.basename(file)}`;
-    // An agent that replaced the link with a file of its own gets the shared one back.
     const result = await computer.exec({
       command: '/bin/sh',
-      args: [
-        '-c',
-        'mkdir -p "$(dirname "$1")" && { [ "$(readlink "$1")" = "$2" ] || ln -sfn "$2" "$1"; }',
-        'kozmo-link',
-        link,
-        target,
-      ],
+      args: ['-c', KEEP_SHARED_CREDENTIAL, 'kozmo-link', link, target],
     });
     if (result.exitCode !== 0) {
       throw new KozmoError(
@@ -579,15 +613,18 @@ export class ConnectionService {
       link: null,
       userCode: null,
       instructions: spec.instructions,
+      guide: spec.guide,
     };
     const live: LiveSignIn = {
       session,
-      flow: new SignInFlow(spec.completion, spec.tokenPattern),
+      flow: new SignInFlow(spec.completion, spec.tokenPattern, spec.failurePattern),
       manifest,
       container: null,
       terminal: null,
-      size,
+      size: spec.guide === 'terminal' ? size : GUIDED_TERMINAL,
       timers: [],
+      answers: spec.autoAnswers.map((a) => ({ pattern: new RegExp(a.pattern), input: a.input })),
+      seen: '',
       done: Promise.resolve(),
     };
     this.#signIns.set(session.id, live);
@@ -646,6 +683,7 @@ export class ConnectionService {
     let flushTimer: NodeJS.Timeout | null = null;
     terminal.onData((data) => {
       this.#apply(live, live.flow.output(data));
+      this.#answer(live, data);
       if (!redactor) {
         this.#output(live, data);
         return;
@@ -682,6 +720,22 @@ export class ConnectionService {
         );
       };
       live.timers.push(setTimeout(poll, FILE_POLL_MS));
+    }
+  }
+
+  /** Types the answer to a question that has only one right answer here, once. */
+  #answer(live: LiveSignIn, data: string): void {
+    if (live.answers.length === 0) return;
+    live.seen = (live.seen + stripAnsi(data)).slice(-16 * 1024);
+    for (const answer of [...live.answers]) {
+      if (!answer.pattern.test(live.seen)) continue;
+      live.answers = live.answers.filter((a) => a !== answer);
+      // A moment for the program to finish drawing its question.
+      live.timers.push(
+        setTimeout(() => {
+          if (!live.flow.finished) live.terminal?.write(answer.input);
+        }, 400),
+      );
     }
   }
 
@@ -774,6 +828,13 @@ export class ConnectionService {
     try {
       if (spec.delivery.kind === 'shared-file') {
         const file = `${authDir(live.manifest.id)}/${path.posix.basename(spec.delivery.file)}`;
+        // The program may have written a file of its own over the link to the shared one.
+        await execToCompletion(container.target, {
+          command: '/bin/sh',
+          args: ['-c', KEEP_SHARED_CREDENTIAL, 'kozmo-keep', `${HOME}/${spec.delivery.file}`, file],
+          env: {},
+          cwd: '/',
+        });
         const result = await execToCompletion(container.target, {
           command: 'test',
           args: ['-s', file],
@@ -815,8 +876,25 @@ export class ConnectionService {
     live.terminal?.write(data);
   }
 
+  /** Types the code the sign-in page gave the person, then presses Enter. */
+  signInSubmitCode(signInId: string, code: string): void {
+    const live = this.#live(signInId);
+    // One line of printable text: nothing else is ever typed for the person.
+    // eslint-disable-next-line no-control-regex -- control characters are what is removed
+    const text = code.replace(/[\x00-\x1f\x7f]/g, '').trim();
+    if (!text) return;
+    live.terminal?.write(text);
+    live.timers.push(
+      setTimeout(() => {
+        if (!live.flow.finished) live.terminal?.write('\r');
+      }, SUBMIT_ENTER_DELAY_MS),
+    );
+  }
+
   signInResize(signInId: string, size: { cols: number; rows: number }): void {
     const live = this.#live(signInId);
+    // A guided sign-in keeps its wide terminal: its output is read, not shown.
+    if (live.session.guide !== 'terminal') return;
     live.size = size;
     live.terminal?.resize(size.cols, size.rows);
   }

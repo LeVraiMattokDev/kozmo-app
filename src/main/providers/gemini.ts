@@ -42,10 +42,14 @@ export const geminiProvider: ProviderManifest = {
       },
       label: 'Google account',
       instructions:
-        'Choose “Sign in with Google”, open the link, sign in and paste the authorization code into the terminal. Kozmo closes Gemini once you are signed in.',
+        'Sign in with your Google account in your browser and approve. Google then shows an authorization code: paste it here.',
       unlocks: 'Google AI Pro and Ultra, Gemini Code Assist',
       completion: 'file-appears',
       tokenPattern: null,
+      guide: 'paste-code',
+      // Its first question is how to authenticate; "Sign in with Google" is already selected.
+      failurePattern: null,
+      autoAnswers: [{ pattern: '1\\. Sign in with Google', input: '\r' }],
     },
     {
       method: 'api-key',

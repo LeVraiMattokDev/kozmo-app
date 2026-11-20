@@ -51,6 +51,9 @@ export const opencodeProvider: ProviderManifest = {
       unlocks: 'ChatGPT Plus and Pro, GitHub Copilot, OpenCode Zen (not a Claude subscription)',
       completion: 'exit-and-file',
       tokenPattern: null,
+      guide: 'terminal',
+      failurePattern: null,
+      autoAnswers: [],
     },
     {
       method: 'api-key',

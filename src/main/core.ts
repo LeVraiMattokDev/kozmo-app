@@ -54,6 +54,8 @@ export interface Platform {
   electronVersion: string;
   chromeVersion: string;
   openExternal(url: string): Promise<void>;
+  /** Puts text on the system clipboard. */
+  copyText(text: string): Promise<void>;
   pickFolder(title: string | null): Promise<string | null>;
   pickFilesToUpload(): Promise<string[]>;
   pickSaveLocation(defaultName: string): Promise<string | null>;
@@ -64,9 +66,10 @@ export interface Platform {
     close(): void;
   };
   quit(): void;
-  /** The OS keychain, through Electron `safeStorage`. */
+  /** The OS keychain (Electron `safeStorage`), or a key file where the desktop has none. */
   secrets: {
     isAvailable(): Promise<boolean>;
+    storage(): Promise<'keychain' | 'file'>;
     encrypt(text: string): Promise<Uint8Array>;
     decrypt(data: Uint8Array): Promise<string>;
   };
@@ -112,6 +115,7 @@ const callsWithoutStorage: readonly CallName[] = [
   'app.info',
   'app.openExternal',
   'app.quit',
+  'system.copyText',
   'window.getState',
   'window.minimize',
   'window.toggleMaximize',
@@ -303,7 +307,14 @@ export class Core {
       batcher,
       timeouts: { ...defaultTimeouts, ...this.#options.timeouts },
       prepareAgent: (bot, computer) => connections.prepareAgent(bot, computer),
-      onTurnSucceeded: (providerId) => connections.markVerified(providerId),
+      onTurnSucceeded: (bot, computer) => {
+        connections.markVerified(bot.providerId);
+        void connections
+          .keepRenewedCredential(bot, computer)
+          .catch((error: unknown) =>
+            log(`Could not keep ${bot.name}'s renewed sign-in: ${describeError(error)}`),
+          );
+      },
       onModels: (providerId, models) => this.#seenModels.set(providerId, models),
       clientVersion: this.#options.platform.appVersion,
       newId: randomUUID,
@@ -483,8 +494,9 @@ export class Core {
     const { platform, events } = this.#options;
     return {
       // App
-      'app.info': () => ({
+      'app.info': async () => ({
         name: 'Kozmo',
+        secretStorage: await platform.secrets.storage().catch(() => 'keychain' as const),
         version: platform.appVersion,
         platform: platformName(),
         arch: process.arch,
@@ -533,6 +545,10 @@ export class Core {
         return next;
       },
 
+      'system.copyText': async ({ text }) => {
+        await platform.copyText(text);
+        return null;
+      },
       'system.pickFolder': async ({ title }) => {
         const picked = await platform.pickFolder(title);
         if (picked === null) return null;
@@ -564,6 +580,10 @@ export class Core {
       },
       'connections.signIn.resize': ({ signInId, cols, rows }) => {
         this.#s.connections.signInResize(signInId, { cols, rows });
+        return null;
+      },
+      'connections.signIn.submitCode': ({ signInId, code }) => {
+        this.#s.connections.signInSubmitCode(signInId, code);
         return null;
       },
       'connections.signIn.cancel': ({ signInId }) => {

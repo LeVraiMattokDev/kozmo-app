@@ -71,7 +71,7 @@ export interface AgentManagerDeps {
    */
   prepareAgent: (bot: Bot, computer: Computer) => Promise<AgentPreparation>;
   /** A turn of this provider's agent completed: its credential works. */
-  onTurnSucceeded?: (providerId: string) => void;
+  onTurnSucceeded?: (bot: Bot, computer: Computer) => void;
   /** Models an agent reported for a session (refines `providers.models`). */
   onModels?: (providerId: string, models: ModelInfo[]) => void;
   clientVersion: string;
@@ -365,7 +365,7 @@ export class AgentManager {
         );
       }
       this.#finish(live, run, 'completed', stop, null);
-      if (stop === 'end_turn') this.#deps.onTurnSucceeded?.(bot.providerId);
+      if (stop === 'end_turn') this.#deps.onTurnSucceeded?.(bot, computer);
       return;
     }
 
